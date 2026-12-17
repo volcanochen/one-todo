@@ -7,30 +7,29 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{background:#f4f4f2;color:#171717;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
-body{max-width:560px;margin:0 auto;padding:16px 14px 30px;line-height:1.5}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-h1{font-size:20px;font-weight:700;letter-spacing:1px}
-.cnt{font-size:13px;font-weight:700;border:1.5px solid #171717;border-radius:9px;padding:3px 10px;background:#fff}
-.addrow{display:flex;gap:8px;margin-bottom:14px}
-.addrow input{flex:1;border:1px solid #d8d8d4;border-radius:11px;padding:11px 13px;font-size:15px;background:#fff;color:#171717;outline:none;-webkit-appearance:none}
+body{width:100%;padding:10px 12px 22px;line-height:1.4}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+h1{font-size:18px;font-weight:700;letter-spacing:.5px}
+.cnt{font-size:12px;font-weight:700;border:1.5px solid #171717;border-radius:8px;padding:2px 9px;background:#fff}
+.addrow{display:flex;gap:6px;margin-bottom:8px}
+.addrow input{flex:1;min-width:0;border:1px solid #d8d8d4;border-radius:10px;padding:9px 12px;font-size:14px;background:#fff;color:#171717;outline:none;-webkit-appearance:none}
 .addrow input:focus{border-color:#171717}
-.addrow button{flex:none;border:none;border-radius:11px;padding:11px 18px;font-size:15px;font-weight:600;background:#171717;color:#fff}
-.tabs{display:flex;gap:4px;background:#e9e9e6;border-radius:11px;padding:4px;margin-bottom:14px}
-.tab{flex:1;text-align:center;padding:9px 4px;font-size:14px;border-radius:8px;color:#777}
+.addrow button{flex:none;border:none;border-radius:10px;padding:9px 16px;font-size:14px;font-weight:600;background:#171717;color:#fff}
+.tabs{display:flex;gap:3px;background:#e9e9e6;border-radius:10px;padding:3px;margin-bottom:8px}
+.tab{flex:1;text-align:center;padding:7px 4px;font-size:13px;border-radius:8px;color:#777}
 .tab.on{background:#fff;color:#171717;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.card{background:#fff;border:1px solid #d8d8d4;border-radius:14px;padding:14px;margin-bottom:12px}
-.card p{font-size:13px;color:#777;line-height:1.7}
-.card b{color:#171717}
-.lst{list-style:none}
-.lst li{border:1px solid #d8d8d4;border-radius:12px;padding:12px 13px;margin-bottom:9px;background:#fff}
-.lst .txt{font-size:15px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
+.tip{font-size:11px;color:#999;padding:0 2px 8px;line-height:1.5}
+.tip b{color:#666}
+.lst{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px}
+.lst li{border:1px solid #d8d8d4;border-radius:11px;padding:10px 11px;background:#fff;display:flex;flex-direction:column}
+.lst .txt{font-size:14px;white-space:pre-wrap;word-break:break-word;line-height:1.45;flex:1}
 .lst li.done .txt{text-decoration:line-through;color:#999}
-.lst .meta{font-size:11px;color:#999;margin-top:5px}
-.ops{display:flex;gap:8px;margin-top:9px}
-.ops a{flex:1;text-align:center;padding:8px 6px;border:1px solid #d8d8d4;border-radius:9px;font-size:13px;color:#171717;text-decoration:none;background:#fff}
+.lst .meta{font-size:10px;color:#999;margin-top:4px}
+.ops{display:flex;gap:6px;margin-top:7px}
+.ops a{flex:1;text-align:center;padding:6px 4px;border:1px solid #d8d8d4;border-radius:8px;font-size:12px;color:#171717;text-decoration:none;background:#fff}
 .ops a.pri{background:#171717;color:#fff;border-color:#171717}
-.empty{text-align:center;color:#999;font-size:13px;padding:34px 0}
-.foot{text-align:center;font-size:11px;color:#999;margin-top:18px}
+.empty{text-align:center;color:#999;font-size:13px;padding:30px 0;grid-column:1/-1}
+.foot{text-align:center;font-size:10px;color:#bbb;margin-top:12px}
 </style>
 </head>
 <body>
@@ -44,9 +43,7 @@ h1{font-size:20px;font-weight:700;letter-spacing:1px}
   <div class="tab" data-t="done">已完成</div>
   <div class="tab" data-t="trash">垃圾桶</div>
 </div>
-<div class="card" id="tip">
-  <p>在本页直接输入添加；或在任意 App 里点<b>分享</b>选「发到 one-todo」，连文件都可以分享。<br>点完成会划线，「扔掉」进垃圾桶，随时可恢复。</p>
-</div>
+<div class="tip">输入或<b>分享</b>均可添加（支持文件）· 点完成划线 · 「扔掉」进垃圾桶可恢复</div>
 <ul class="lst" id="lst"></ul>
 <div class="foot">每 5 秒自动同步 · 与阅读器 / 电脑端实时一致</div>
 <script>
@@ -64,7 +61,6 @@ if(tab==='todo')rows=DATA.filter(function(x){return !x.trashed&&!x.done;});
 else if(tab==='done')rows=DATA.filter(function(x){return !x.trashed&&x.done;});
 else rows=DATA.filter(function(x){return x.trashed;});
 var lst=document.getElementById('lst');
-document.getElementById('tip').style.display = tab==='trash'?'none':'';
 if(!rows.length){
   lst.innerHTML='<li class="empty">'+(tab==='todo'?'还没有待办，在上面输入框添加一条':tab==='done'?'还没有完成的事项':'垃圾桶是空的')+'</li>';
 }else{
