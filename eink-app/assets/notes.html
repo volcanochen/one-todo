@@ -11,18 +11,17 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 .wrap{padding:10px 14px 26px}
 .hd{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #000;padding-bottom:8px;margin-bottom:8px}
 .title{font-size:30px;font-weight:700;letter-spacing:2px}
-.cnt{font-size:15px;border:2px solid #000;padding:2px 9px;font-weight:700}
+.addbtn{display:block;text-align:center;border:3px solid #000;padding:9px 4px;font-size:17px;font-weight:900;text-decoration:none;color:#000;background:#fff;margin-bottom:10px}
+.addbtn.on{border-width:4px;text-decoration:underline;outline:1px solid #000;outline-offset:-6px}
 .tabs{display:flex;gap:6px;margin-bottom:10px}
 .tab{flex:1;text-align:center;border:2px solid #000;padding:7px 4px;font-size:15px;font-weight:700;background:#fff;color:#000}
 .tab.on{border-width:3px;font-weight:900;text-decoration:underline;outline:2px solid #000;outline-offset:-5px}
-.card{border:2px solid #000;padding:10px 12px;margin-bottom:10px}
-.card .lb{font-size:13px;font-weight:700;letter-spacing:1px;margin-bottom:6px}
-.url{font-size:15px;font-weight:700;word-break:break-all;line-height:1.45}
-.qrbox{display:flex;align-items:center;gap:12px;margin-top:8px}
-#qr{width:104px;height:104px;flex:none;border:2px solid #000;overflow:hidden}
+.card{border:2px solid #000;padding:10px 12px;margin-bottom:10px;text-align:center}
+.card .lb{font-size:13px;font-weight:700;letter-spacing:1px;margin-bottom:8px}
+#qr{width:104px;height:104px;margin:0 auto;border:2px solid #000;overflow:hidden}
 #qr img,#qr canvas{display:block;width:100px!important;height:100px!important}
-.hint{font-size:13px;line-height:1.6;flex:1}
-.hint b{font-weight:700}
+.microw{margin-bottom:10px}
+.microw a{display:block;text-align:center;border:2px solid #000;padding:8px 4px;font-size:15px;font-weight:700;text-decoration:none;color:#000;background:#fff}
 .list{margin-top:4px}
 .item{border:2px solid #000;padding:10px 12px;margin-bottom:9px;page-break-inside:avoid}
 .item.done{border-style:dashed}
@@ -38,19 +37,17 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 </head>
 <body>
 <div class="wrap">
-  <div class="hd"><div class="title">one-todo</div><div class="cnt" id="cnt">0</div></div>
+  <div class="hd"><div class="title">one-todo</div></div>
+  <div class="addbtn" id="addBtn">＋ 添加</div>
+  <div class="card" id="sendCard" style="display:none">
+    <div class="lb">手机扫码发到这里</div>
+    <div id="qr"></div>
+  </div>
+  <div class="microw" id="micRow" style="display:none"><a id="micBtn">🎙 语音添加</a></div>
   <div class="tabs">
     <div class="tab on" data-t="todo">待办</div>
     <div class="tab" data-t="done">已完成</div>
     <div class="tab" data-t="trash">垃圾桶</div>
-  </div>
-  <div class="card" id="sendCard">
-    <div class="lb">扫码发送 · 任意网络</div>
-    <div class="url" id="url">—</div>
-    <div class="qrbox">
-      <div id="qr"></div>
-      <div class="hint">手机扫码<br>打开发送页<br><b>点完成 / 扔掉</b><br>三端实时同步</div>
-    </div>
   </div>
   <div class="list" id="list"></div>
   <div class="ft">点击顶部标签切换 · 每 5 秒自动同步</div>
@@ -60,24 +57,25 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 /*__DATA__*/
 /*__URL__*/
 /*__TAB__*/
+/*__MIC__*/
 var DATA=[]; try{ DATA=(typeof __DATA__!=='undefined')?JSON.parse(__DATA__):[]; }catch(e){}
 var URL=(typeof __URL__!=='undefined')?__URL__:'';
 var tab=(typeof __TAB__!=='undefined')?__TAB__:'todo';
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+var nTodo=DATA.filter(function(x){return !x.trashed&&!x.done;}).length;
+var nDone=DATA.filter(function(x){return !x.trashed&&x.done;}).length;
+var nTrash=DATA.filter(function(x){return x.trashed;}).length;
+var labels={todo:'待办（'+nTodo+'）',done:'已完成（'+nDone+'）',trash:'垃圾桶（'+nTrash+'）'};
 function render(){
   var rows=[];
   if(tab==='todo') rows=DATA.filter(function(x){return !x.trashed&&!x.done;});
   else if(tab==='done') rows=DATA.filter(function(x){return !x.trashed&&x.done;});
   else rows=DATA.filter(function(x){return x.trashed;});
-  var active=DATA.filter(function(x){return !x.trashed&&!x.done;}).length;
-  var trashN=DATA.filter(function(x){return x.trashed;}).length;
-  document.getElementById('cnt').textContent=active+(trashN?' / 🗑'+trashN:'');
-  document.getElementById('sendCard').style.display = tab==='trash'?'none':'';
   var tabs=document.querySelectorAll('.tab');
-  for(var i=0;i<tabs.length;i++){ tabs[i].className='tab'+(tabs[i].getAttribute('data-t')===tab?' on':''); }
+  for(var i=0;i<tabs.length;i++){ tabs[i].textContent=labels[tabs[i].getAttribute('data-t')]; tabs[i].className='tab'+(tabs[i].getAttribute('data-t')===tab?' on':''); }
   var box=document.getElementById('list');
   if(!rows.length){
-    box.innerHTML='<div class="empty">'+(tab==='todo'?'暂无待办<br>扫码发送第一条':tab==='done'?'暂无已完成':'垃圾桶是空的')+'</div>';
+    box.innerHTML='<div class="empty">'+(tab==='todo'?'暂无待办<br>点上方「＋ 添加」扫码发送':tab==='done'?'暂无已完成':'垃圾桶是空的')+'</div>';
   }else{
     var h='';
     rows.forEach(function(x){
@@ -102,14 +100,28 @@ function render(){
   }
 })();
 (function(){
-  if(!URL) return;
-  var el=document.getElementById('url'); el.textContent=URL;
-  try{
-    if(typeof QRCode!=='undefined'){
-      var box=document.getElementById('qr'); box.innerHTML='';
-      new QRCode(box,{text:URL,width:96,height:96,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+  var btn=document.getElementById('addBtn'), card=document.getElementById('sendCard'), drawn=false;
+  btn.onclick=function(){
+    var show=card.style.display==='none';
+    card.style.display=show?'':'none';
+    btn.textContent=show?'✕ 收起二维码':'＋ 添加';
+    btn.className=show?'addbtn on':'addbtn';
+    if(show&&!drawn&&URL){
+      try{
+        if(typeof QRCode!=='undefined'){
+          var box=document.getElementById('qr'); box.innerHTML='';
+          new QRCode(box,{text:URL,width:96,height:96,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+          drawn=true;
+        }
+      }catch(e){}
     }
-  }catch(e){}
+  };
+})();
+(function(){
+  if(typeof __MIC__!=='undefined'&&__MIC__){
+    document.getElementById('micRow').style.display='';
+    document.getElementById('micBtn').onclick=function(){ location.href='act://voice'; };
+  }
 })();
 render();
 </script>

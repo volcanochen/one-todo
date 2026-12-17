@@ -1,14 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.onyx.einkphone"
-    android:versionCode="5"
-    android:versionName="1.4">
+    android:versionCode="6"
+    android:versionName="1.5">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="30"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+    </queries>
     <application android:label="发到 one-todo" android:allowBackup="true" android:icon="@android:drawable/ic_menu_save">
 
         <!-- 主界面：任务板 -->
-        <activity android:name="com.onyx.einkphone.MainActivity" android:exported="true" android:label="发到 one-todo">
+        <activity android:name="com.onyx.einkphone.MainActivity" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" android:label="发到 one-todo">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

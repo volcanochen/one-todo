@@ -1,13 +1,17 @@
 package com.onyx.einkphone;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Log;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -17,21 +21,26 @@ import org.json.JSONArray;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 
-/** 手机端任务板：显示 + 点击完成/扔垃圾桶/恢复/删除，5 秒自动同步云端 */
+/** 手机端 one-todo 本体：直接输入/语音添加 + 分享接收，5 秒自动同步云端 */
 public class MainActivity extends Activity {
     private WebView web;
     private String tpl;
     private JSONArray data = new JSONArray();
     private String tab = "todo";
+    private String lastData = null;
     private Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean running = false;
     private Thread poller;
+    private SpeechRecognizer recognizer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        tpl = readAsset("board.html");
+        // 无条件显示语音按钮：部分定制系统 isRecognitionAvailable 误报 false，实际可创建 SpeechRecognizer
+        tpl = readAsset("board.html")
+                .replace("/*__MIC__*/", "var __MIC__=true;");
         web = new WebView(this);
         setContentView(web);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -54,18 +63,23 @@ public class MainActivity extends Activity {
         startPoll();
     }
 
-    /** act://tab/x · act://add/文本 · act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 */
+    /** act://tab/x · act://add/文本 · act://voice · act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 */
     private void handleAction(final String url) {
         final String[] p = url.substring("act://".length()).split("/");
         if (p.length < 1) return;
         final String action = p[0];
         if ("tab".equals(action)) {
             if (p.length >= 2) tab = p[1];
+            lastData = null; // tab 切换必须重绘
             ui.post(new Runnable() { public void run() { render(); } });
             return;
         }
+        if ("voice".equals(action)) {
+            startVoice();
+            return;
+        }
         if ("add".equals(action)) {
-            // p[1] 之后可能还有被 encode 后内容里不含 '/'，但 encodeURIComponent 不会产出 '/'，安全
+            // encodeURIComponent 不会产出 '/'，取 act://add/ 之后的全部内容即原文
             String text = url.substring(("act://add/").length());
             try { text = java.net.URLDecoder.decode(text, "UTF-8"); } catch (Exception e) {}
             final String t = text.trim();
@@ -113,6 +127,82 @@ public class MainActivity extends Activity {
         }, "act").start();
     }
 
+    /* ---------- 语音输入 ---------- */
+
+    private void startVoice() {
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1001);
+            return;
+        }
+        doVoice();
+    }
+
+    private void doVoice() {
+        try {
+            if (recognizer != null) { recognizer.destroy(); recognizer = null; }
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                public void onResults(Bundle results) {
+                    ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && list.size() > 0 && list.get(0) != null && list.get(0).trim().length() > 0) {
+                        injectInput(list.get(0).trim());
+                    } else {
+                        Toast.makeText(MainActivity.this, "没听清，再试一次", Toast.LENGTH_SHORT).show();
+                    }
+                }
+                public void onError(int err) {
+                    String msg;
+                    if (err == SpeechRecognizer.ERROR_NO_MATCH || err == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) msg = "没听清，再试一次";
+                    else {
+                        // 系统语音服务不可用（国内常见）→ 自动聚焦输入框并拉起键盘，引导用输入法自带的语音按钮
+                        msg = "系统语音不可用，已拉起键盘：用输入法键盘上的 🎙 语音按钮";
+                        ui.post(new Runnable() { public void run() { focusInputWithKeyboard(); } });
+                    }
+                    Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+                }
+                public void onReadyForSpeech(Bundle params) { Toast.makeText(MainActivity.this, "请说话…", Toast.LENGTH_SHORT).show(); }
+                public void onBeginningOfSpeech() {}
+                public void onRmsChanged(float rmsdB) {}
+                public void onBufferReceived(byte[] buffer) {}
+                public void onEndOfSpeech() {}
+                public void onPartialResults(Bundle partialResults) {}
+                public void onEvent(int eventType, Bundle params) {}
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            recognizer.startListening(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "语音识别启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void injectInput(String text) {
+        final String js = "var el=document.getElementById('inp');if(el){el.value=" + jsStr(text) + ";el.focus();}";
+        web.evaluateJavascript(js, null);
+    }
+
+    /** 聚焦输入框并弹出输入法（供系统语音不可用时降级到输入法语音按钮） */
+    private void focusInputWithKeyboard() {
+        web.evaluateJavascript("var el=document.getElementById('inp');if(el){el.focus();}", null);
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            imm.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        } catch (Exception e) {}
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == 1001) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) doVoice();
+            else Toast.makeText(this, "没有麦克风权限，无法语音输入", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /* ---------- 数据轮询与渲染 ---------- */
+
     private void startPoll() {
         if (running) return;
         running = true;
@@ -138,8 +228,22 @@ public class MainActivity extends Activity {
         }, "phone-sync").start();
     }
 
+    /** 数据没变就不重载页面；输入中的文字不会被 5 秒轮询清掉 */
     private void render() {
-        String page = tpl.replace("/*__DATA__*/", "var __DATA__=" + jsStr(data.toString()) + ";" )
+        final String d = data.toString();
+        if (d.equals(lastData)) return;
+        web.evaluateJavascript("(document.getElementById('inp')||{value:''}).value", new ValueCallback<String>() {
+            public void onReceiveValue(String v) {
+                boolean typing = v != null && v.length() > 4; // 空值返回 ""
+                if (typing) { lastData = d; return; } // 正在输入：本轮不刷新，等下轮
+                lastData = d;
+                doRender();
+            }
+        });
+    }
+
+    private void doRender() {
+        String page = tpl.replace("/*__DATA__*/", "var __DATA__=" + jsStr(data.toString()) + ";")
                 .replace("/*__TAB__*/", "var __TAB__=" + jsStr(tab) + ";");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
     }
@@ -163,7 +267,12 @@ public class MainActivity extends Activity {
     protected void onResume() { super.onResume(); syncNow(); }
 
     @Override
-    protected void onDestroy() { running = false; if (poller != null) poller.interrupt(); super.onDestroy(); }
+    protected void onDestroy() {
+        running = false;
+        if (poller != null) poller.interrupt();
+        if (recognizer != null) { recognizer.destroy(); recognizer = null; }
+        super.onDestroy();
+    }
 
     private String readAsset(String name) {
         try {

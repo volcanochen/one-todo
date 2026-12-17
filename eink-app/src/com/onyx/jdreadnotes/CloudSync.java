@@ -92,6 +92,13 @@ public class CloudSync {
     }
     public void remove(long id, Runnable cb) { write("DELETE", "?id=eq." + id, null, cb); }
 
+    /** 语音/本地新增一条待办 */
+    public void addText(String text) {
+        JSONObject o = new JSONObject();
+        try { o.put("text", text); o.put("device", "jdread1"); } catch (Exception e) {}
+        write("POST", "", o, null);
+    }
+
     private JSONObject kv(String k, boolean v) {
         JSONObject o = new JSONObject();
         try { o.put(k, v); } catch (Exception e) {}
