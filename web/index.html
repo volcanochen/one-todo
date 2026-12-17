@@ -48,6 +48,12 @@ button:active{transform:scale(.97)}
 #toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:9;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.err{background:var(--err)}
+/* 编辑弹窗 */
+#editmask{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:20;display:none;align-items:center;justify-content:center;padding:16px}
+#editmask.open{display:flex}
+#editbox{background:var(--card);border-radius:16px;padding:16px;width:100%;max-width:480px;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+#editbox h3{font-size:15px;margin-bottom:10px}
+#editbox textarea{min-height:110px}
 .foot{text-align:center;font-size:11px;color:var(--mut);margin-top:20px}
 </style>
 </head>
@@ -81,6 +87,13 @@ button:active{transform:scale(.97)}
 
 <div class="foot">one-todo · 点击完成 · 划线 · 扔垃圾桶</div>
 <div id="toast"></div>
+<div id="editmask">
+  <div id="editbox">
+    <h3>编辑待办</h3>
+    <textarea id="etxt"></textarea>
+    <div class="row"><button id="ecancel">取消</button><button class="send" id="esave">保存</button></div>
+  </div>
+</div>
 
 <script>
 /* ---------- 共用配置：所有客户端指向同一个云端任务表 ---------- */
@@ -136,9 +149,11 @@ function render(){
     var act;
     if(tab==='trash'){
       act='<div class="act"><button data-a="restore" data-id="'+x.id+'">恢复</button><button data-a="del" data-id="'+x.id+'">删除</button></div>';
+    }else if(tab==='todo'){
+      /* 待办：完成 + 编辑（扔掉只对已完成项开放） */
+      act='<div class="act"><button class="primary" data-a="toggle" data-id="'+x.id+'">完成</button><button data-a="edit" data-id="'+x.id+'">编辑</button></div>';
     }else{
-      var label=x.done?'取消完成':'完成';
-      act='<div class="act"><button class="primary" data-a="toggle" data-id="'+x.id+'">'+label+'</button><button data-a="trash" data-id="'+x.id+'">扔掉</button></div>';
+      act='<div class="act"><button class="primary" data-a="toggle" data-id="'+x.id+'">取消完成</button><button data-a="trash" data-id="'+x.id+'">扔掉</button></div>';
     }
     h+='<li class="'+(x.done?'done':'')+'"><div class="body"><span class="t">'+fmt(x.created_at)+' · #'+x.id+'</span><span class="txt">'+esc(x.text)+'</span></div>'+act+'</li>';
   });
@@ -160,6 +175,9 @@ async function action(a,id){
     }else if(a==='restore'){
       await api("?id=eq."+id,{method:"PATCH",body:{trashed:false,done:false}});
       toast('已恢复到待办');
+    }else if(a==='edit'){
+      var row=all.filter(function(x){return x.id===id;})[0];
+      if(row){ document.getElementById('etxt').value=row.text; document.getElementById('esave').setAttribute('data-id',id); document.getElementById('editmask').classList.add('open'); document.getElementById('etxt').focus(); }
     }else if(a==='del'){
       if(!confirm('彻底删除这条？不可恢复。')) return;
       await api("?id=eq."+id,{method:"DELETE"});
@@ -187,6 +205,19 @@ document.querySelectorAll('.tab').forEach(function(t){
 });
 
 var QUICK=['收到','在忙，稍后回复','马上来','好的','开会中','记得买东西','到家了'];
+/* ---------- 编辑弹窗 ---------- */
+(function(){
+  var mask=document.getElementById('editmask'), ta=document.getElementById('etxt'), sv=document.getElementById('esave');
+  function close(){ mask.classList.remove('open'); ta.value=''; }
+  sv.onclick=async function(){
+    var id=parseInt(sv.getAttribute('data-id'),10), v=ta.value.trim();
+    if(!id||!v) return;
+    try{ await api("?id=eq."+id,{method:"PATCH",body:{text:v}}); toast('已保存 ✓'); close(); load(); }
+    catch(e){ toast('保存失败：'+e.message,true); }
+  };
+  document.getElementById('ecancel').onclick=close;
+  mask.addEventListener('click',function(e){ if(e.target===mask) close(); });
+})();
 function buildChips(){
   var box=document.getElementById('chips');
   box.innerHTML=QUICK.map(function(q){return '<button class="chip" data-q="'+esc(q)+'">'+esc(q)+'</button>';}).join('');

@@ -98,6 +98,30 @@ public class MainActivity extends Activity {
             }, "act-add").start();
             return;
         }
+        if ("save".equals(action)) {
+            // act://save/<id>/<encodeURIComponent(新文本)>
+            if (p.length < 3) return;
+            long sid;
+            try { sid = Long.parseLong(p[1]); } catch (Exception e) { return; }
+            String text = url.substring(("act://save/" + p[1] + "/").length());
+            try { text = java.net.URLDecoder.decode(text, "UTF-8"); } catch (Exception e) {}
+            final long fid = sid;
+            final String ft = text.trim();
+            if (ft.length() == 0) return;
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        CloudApi.updateText(fid, ft);
+                        ui.post(new Runnable() { public void run() { syncNow(); } });
+                    } catch (final Exception e) {
+                        ui.post(new Runnable() {
+                            public void run() { Toast.makeText(MainActivity.this, "保存失败：" + e.getMessage(), Toast.LENGTH_SHORT).show(); }
+                        });
+                    }
+                }
+            }, "act-save").start();
+            return;
+        }
         if (p.length < 2) return;
         final long id;
         try { id = Long.parseLong(p[1]); } catch (Exception e) { return; }
@@ -228,14 +252,15 @@ public class MainActivity extends Activity {
         }, "phone-sync").start();
     }
 
-    /** 数据没变就不重载页面；输入中的文字不会被 5 秒轮询清掉 */
+    /** 数据没变就不重载页面；输入中或编辑浮层打开时不被 5 秒轮询清掉 */
     private void render() {
         final String d = data.toString();
         if (d.equals(lastData)) return;
-        web.evaluateJavascript("(document.getElementById('inp')||{value:''}).value", new ValueCallback<String>() {
+        web.evaluateJavascript("(function(){var e=document.getElementById('edit');if(e&&e.style.display!=='none')return 'E';var i=document.getElementById('inp');return (i&&i.value)?i.value:'';})", new ValueCallback<String>() {
             public void onReceiveValue(String v) {
-                boolean typing = v != null && v.length() > 4; // 空值返回 ""
-                if (typing) { lastData = d; return; } // 正在输入：本轮不刷新，等下轮
+                // evaluateJavascript 返回 JSON 编码：编辑中 "E"、空串 ""、输入中 "\"xxx\""
+                boolean busy = v != null && (v.startsWith("\"E\"") || v.length() > 2);
+                if (busy) { lastData = d; return; } // 正在输入/编辑：本轮不刷新，等下轮
                 lastData = d;
                 doRender();
             }

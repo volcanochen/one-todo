@@ -99,6 +99,13 @@ public class CloudSync {
         write("POST", "", o, null);
     }
 
+    /** 编辑待办文字 */
+    public void updateText(long id, String text) {
+        JSONObject o = new JSONObject();
+        try { o.put("text", text); } catch (Exception e) {}
+        write("PATCH", "?id=eq." + id, o, null);
+    }
+
     private JSONObject kv(String k, boolean v) {
         JSONObject o = new JSONObject();
         try { o.put(k, v); } catch (Exception e) {}

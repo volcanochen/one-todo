@@ -20,8 +20,14 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 .card .lb{font-size:13px;font-weight:700;letter-spacing:1px;margin-bottom:8px}
 #qr{width:104px;height:104px;margin:0 auto;border:2px solid #000;overflow:hidden}
 #qr img,#qr canvas{display:block;width:100px!important;height:100px!important}
+/* 语音/输入添加区 */
 .microw{margin-bottom:10px}
 .microw a{display:block;text-align:center;border:2px solid #000;padding:8px 4px;font-size:15px;font-weight:700;text-decoration:none;color:#000;background:#fff}
+.voicebox{border:3px solid #000;padding:10px 12px;margin-bottom:10px;text-align:center}
+.voicebox input{width:100%;border:2px solid #000;padding:10px;font-size:18px;font-family:inherit;outline:none;-webkit-appearance:none;background:#fff}
+.voicebox .hint{font-size:12px;margin-top:7px;line-height:1.6}
+.voicebox .hint a{color:#000;text-decoration:underline}
+.voicebox .vadd{display:block;text-align:center;border:2px solid #000;padding:9px 4px;font-size:16px;font-weight:900;text-decoration:none;color:#000;background:#fff;margin-top:8px}
 .list{margin-top:4px}
 .item{border:2px solid #000;padding:10px 12px;margin-bottom:9px;page-break-inside:avoid}
 .item.done{border-style:dashed}
@@ -33,6 +39,14 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 .ops a.solid{background:#fff;color:#000;border-width:3px;text-decoration:underline}
 .empty{text-align:center;font-size:18px;padding:40px 10px;color:#000;border:2px dashed #000;margin-top:12px;line-height:1.7}
 .ft{font-size:12px;text-align:center;margin-top:16px;border-top:1px solid #000;padding-top:8px}
+/* 编辑浮层（全屏） */
+#edit{position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;z-index:50;display:none;padding:12px}
+#edit .ehd{font-size:20px;font-weight:900;border-bottom:3px solid #000;padding-bottom:8px;margin-bottom:10px}
+#edit textarea{width:100%;height:44%;border:3px solid #000;padding:12px;font-size:20px;font-family:inherit;outline:none;resize:none;background:#fff}
+#edit .eops{display:flex;gap:10px;margin-top:14px}
+#edit .eops a{flex:1;text-align:center;border:3px solid #000;padding:12px 4px;font-size:18px;font-weight:900;text-decoration:none;color:#000;background:#fff}
+#edit .eops a.solid{text-decoration:underline;outline:2px solid #000;outline-offset:-6px}
+#edit .hint{font-size:13px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -43,7 +57,12 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
     <div class="lb">手机扫码发到这里</div>
     <div id="qr"></div>
   </div>
-  <div class="microw" id="micRow" style="display:none"><a id="micBtn">🎙 语音添加</a></div>
+  <div class="microw"><a id="micBtn">🎙 语音添加</a></div>
+  <div class="voicebox" id="voicebox" style="display:none">
+    <input id="vinp" type="text" placeholder="说话或输入，然后点下方添加">
+    <a class="vadd" id="vadd">添加</a>
+    <div class="hint">语音：点输入框拉出键盘，用键盘上的 🎙 麦克风键说话 · <a id="imeBtn">切换输入法（推荐讯飞）</a></div>
+  </div>
   <div class="tabs">
     <div class="tab on" data-t="todo">待办</div>
     <div class="tab" data-t="done">已完成</div>
@@ -53,11 +72,17 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
   <div class="ft">点击顶部标签切换 · 每 5 秒自动同步</div>
 </div>
 
+<div id="edit">
+  <div class="ehd">编辑待办</div>
+  <textarea id="etxt"></textarea>
+  <div class="eops"><a id="ecancel">取消</a><a class="solid" id="esave">保存</a></div>
+  <div class="hint">保存后立即同步到所有设备</div>
+</div>
+
 <script>
 /*__DATA__*/
 /*__URL__*/
 /*__TAB__*/
-/*__MIC__*/
 var DATA=[]; try{ DATA=(typeof __DATA__!=='undefined')?JSON.parse(__DATA__):[]; }catch(e){}
 var URL=(typeof __URL__!=='undefined')?__URL__:'';
 var tab=(typeof __TAB__!=='undefined')?__TAB__:'todo';
@@ -75,7 +100,7 @@ function render(){
   for(var i=0;i<tabs.length;i++){ tabs[i].textContent=labels[tabs[i].getAttribute('data-t')]; tabs[i].className='tab'+(tabs[i].getAttribute('data-t')===tab?' on':''); }
   var box=document.getElementById('list');
   if(!rows.length){
-    box.innerHTML='<div class="empty">'+(tab==='todo'?'暂无待办<br>点上方「＋ 添加」扫码发送':tab==='done'?'暂无已完成':'垃圾桶是空的')+'</div>';
+    box.innerHTML='<div class="empty">'+(tab==='todo'?'暂无待办<br>点上方「＋ 添加」或「🎙 语音添加」':tab==='done'?'暂无已完成':'垃圾桶是空的')+'</div>';
   }else{
     var h='';
     rows.forEach(function(x){
@@ -84,10 +109,15 @@ function render(){
         h+='<div class="item"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>垃圾</span></div>'
           +'<div class="txt">'+esc(x.text||'')+'</div>'
           +'<div class="ops"><a class="solid" href="act://restore/'+id+'">恢复</a><a href="act://delete/'+id+'">彻底删除</a></div></div>';
-      }else{
-        h+='<div class="item'+(x.done?' done':'')+'"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>'+(x.done?'已完成':'待办')+'</span></div>'
+      }else if(tab==='todo'){
+        /* 待办：完成 + 编辑（扔掉只对已完成项开放） */
+        h+='<div class="item"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>待办</span></div>'
           +'<div class="txt">'+esc(x.text||'')+'</div>'
-          +'<div class="ops"><a class="solid" href="act://toggle/'+id+'">'+(x.done?'取消完成':'✓ 完成')+'</a><a href="act://trash/'+id+'">扔掉</a></div></div>';
+          +'<div class="ops"><a class="solid" href="act://toggle/'+id+'">✓ 完成</a><a href="act://edit/'+id+'">✎ 编辑</a></div></div>';
+      }else{
+        h+='<div class="item done"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>已完成</span></div>'
+          +'<div class="txt">'+esc(x.text||'')+'</div>'
+          +'<div class="ops"><a class="solid" href="act://toggle/'+id+'">取消完成</a><a href="act://trash/'+id+'">扔掉</a></div></div>';
       }
     });
     box.innerHTML=h;
@@ -117,11 +147,38 @@ function render(){
     }
   };
 })();
+/* ---------- 语音/输入添加 ---------- */
 (function(){
-  if(typeof __MIC__!=='undefined'&&__MIC__){
-    document.getElementById('micRow').style.display='';
-    document.getElementById('micBtn').onclick=function(){ location.href='act://voice'; };
-  }
+  var box=document.getElementById('voicebox'), inp=document.getElementById('vinp');
+  document.getElementById('micBtn').onclick=function(){ window.showVoice(); location.href='act://voice'; };
+  document.getElementById('vadd').onclick=function(){
+    var v=(inp.value||'').trim();
+    if(!v)return;
+    inp.value='';
+    location.href='act://add/'+encodeURIComponent(v);
+  };
+  document.getElementById('imeBtn').onclick=function(){ location.href='act://imepicker'; };
+  window.showVoice=function(){
+    box.style.display='';
+    try{ inp.focus(); }catch(e){}
+  };
+})();
+/* ---------- 编辑浮层 ---------- */
+(function(){
+  var box=document.getElementById('edit'), ta=document.getElementById('etxt');
+  window.openEdit=function(id,text){
+    window.__editId=id;
+    box.style.display='block';
+    ta.value=text||'';
+    try{ ta.focus(); }catch(e){}
+  };
+  window.closeEdit=function(){ box.style.display='none'; ta.value=''; };
+  document.getElementById('ecancel').onclick=function(){ window.closeEdit(); };
+  document.getElementById('esave').onclick=function(){
+    var v=(ta.value||'').trim();
+    if(!v||!window.__editId)return;
+    location.href='act://save/'+window.__editId+'/'+encodeURIComponent(v);
+  };
 })();
 render();
 </script>

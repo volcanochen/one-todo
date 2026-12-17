@@ -60,6 +60,14 @@ button:disabled{opacity:.5;cursor:default}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);background:var(--ink);color:#fff;padding:11px 20px;border-radius:999px;font-size:13px;opacity:0;transition:.22s;pointer-events:none;z-index:30}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.err{background:var(--err)}
+/* 编辑弹窗 */
+#editmask{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(15,18,22,.45);z-index:40;display:none;align-items:center;justify-content:center}
+#editmask.open{display:flex}
+#editbox{background:#fff;border-radius:14px;padding:18px;width:480px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+#editbox h3{font-size:15px;margin-bottom:10px}
+#editbox textarea{width:100%;height:120px;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font-family:inherit;font-size:14px;resize:none;outline:none;background:var(--soft)}
+#editbox textarea:focus{border-color:var(--accent);background:#fff}
+#editbox .erow{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -94,6 +102,13 @@ button:disabled{opacity:.5;cursor:default}
   </div>
 </div>
 <div id="toast"></div>
+<div id="editmask">
+  <div id="editbox">
+    <h3>编辑待办</h3>
+    <textarea id="etxt"></textarea>
+    <div class="erow"><button id="ecancel">取消</button><button class="primary" id="esave">保存</button></div>
+  </div>
+</div>
 <script>
 /* -------- 与公网、手机、墨水屏共用同一份云端任务表 -------- */
 var EP="https://eink-notes.app.workbuddy.host/.cloud/database/rest/notes";
@@ -142,10 +157,15 @@ function render(){
     if(tab==='trash'){
       h+='<li><div class="body"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+x.id+'</div></div>'
         +'<div class="ops" style="opacity:1"><button data-a="restore" data-id="'+x.id+'">恢复</button><button data-a="del" data-id="'+x.id+'">彻底删除</button></div></li>';
-    }else{
-      h+='<li class="'+(x.done?'done':'')+'"><div class="check" data-a="toggle" data-id="'+x.id+'">'+(x.done?'✓':'')+'</div>'
+    }else if(tab==='todo'){
+      /* 待办：完成 + 编辑（扔掉只对已完成项开放） */
+      h+='<li><div class="check" data-a="toggle" data-id="'+x.id+'"></div>'
         +'<div class="body"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+x.id+'</div></div>'
-        +'<div class="ops"><button data-a="toggle" data-id="'+x.id+'">'+(x.done?'取消':'完成')+'</button><button data-a="trash" data-id="'+x.id+'">扔掉</button></div></li>';
+        +'<div class="ops"><button data-a="toggle" data-id="'+x.id+'">完成</button><button data-a="edit" data-id="'+x.id+'">编辑</button></div></li>';
+    }else{
+      h+='<li class="done"><div class="check" data-a="toggle" data-id="'+x.id+'">✓</div>'
+        +'<div class="body"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+x.id+'</div></div>'
+        +'<div class="ops"><button data-a="toggle" data-id="'+x.id+'">取消</button><button data-a="trash" data-id="'+x.id+'">扔掉</button></div></li>';
     }
   });
   ul.innerHTML=h;
@@ -158,6 +178,7 @@ async function act(a,id){
     if(a==='toggle'){var r=all.filter(function(x){return x.id===id;})[0];await api("?id=eq."+id,{method:"PATCH",body:{done:!r.done}});toast(r.done?'已取消完成':'已完成 ✓');}
     else if(a==='trash'){await api("?id=eq."+id,{method:"PATCH",body:{trashed:true}});toast('已扔进垃圾桶');}
     else if(a==='restore'){await api("?id=eq."+id,{method:"PATCH",body:{trashed:false,done:false}});toast('已恢复到待办');}
+    else if(a==='edit'){var r=all.filter(function(x){return x.id===id;})[0];if(r){document.getElementById('etxt').value=r.text;document.getElementById('esave').setAttribute('data-id',id);document.getElementById('editmask').classList.add('open');document.getElementById('etxt').focus();}}
     else if(a==='del'){if(!confirm('彻底删除这条？不可恢复。'))return;await api("?id=eq."+id,{method:"DELETE"});toast('已彻底删除');}
     load();
   }catch(e){toast('操作失败：'+e.message,true);}
@@ -172,6 +193,19 @@ document.getElementById('txt').addEventListener('keydown',function(e){if(e.ctrlK
 function syncTabs(){document.querySelectorAll('.navitem').forEach(function(t){t.className='navitem'+(t.getAttribute('data-tab')===tab?' on':'');});}
 document.querySelectorAll('.navitem').forEach(function(t){t.onclick=function(){tab=t.getAttribute('data-tab');syncTabs();render();};});
 document.getElementById('btnRefresh').onclick=load;
+/* -------- 编辑弹窗 -------- */
+(function(){
+  var mask=document.getElementById('editmask'), ta=document.getElementById('etxt'), sv=document.getElementById('esave');
+  function close(){mask.classList.remove('open');ta.value='';}
+  sv.onclick=async function(){
+    var id=parseInt(sv.getAttribute('data-id'),10), v=ta.value.trim();
+    if(!id||!v)return;
+    try{await api("?id=eq."+id,{method:"PATCH",body:{text:v}});toast('已保存 ✓');close();load();}
+    catch(e){toast('保存失败：'+e.message,true);}
+  };
+  document.getElementById('ecancel').onclick=close;
+  mask.addEventListener('click',function(e){if(e.target===mask)close();});
+})();
 document.getElementById('btnMin').onclick=function(){try{window.chrome&&window.chrome.webview?window.chrome.webview.postMessage('min'):window.open('','_self','');}catch(e){}};
 document.getElementById('btnClose').onclick=function(){window.close();};
 

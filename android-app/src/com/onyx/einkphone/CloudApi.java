@@ -50,6 +50,13 @@ public class CloudApi {
         request("PATCH", BASE + "?id=eq." + id, body.toString());
     }
 
+    /** 修改文字内容 */
+    public static void updateText(long id, String text) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("text", text);
+        request("PATCH", BASE + "?id=eq." + id, body.toString());
+    }
+
     /** 彻底删除 */
     public static void remove(long id) throws Exception {
         request("DELETE", BASE + "?id=eq." + id, null);

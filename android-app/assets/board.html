@@ -25,13 +25,23 @@ body{width:100%;padding:10px 12px 22px;line-height:1.4}
 .ops a{flex:1;text-align:center;padding:6px 4px;border:1px solid #d8d8d4;border-radius:8px;font-size:12px;color:#171717;text-decoration:none;background:#fff}
 .ops a.pri{background:#171717;color:#fff;border-color:#171717}
 .empty{text-align:center;color:#999;font-size:13px;padding:30px 0;grid-column:1/-1}
-.foot{text-align:center;font-size:10px;color:#bbb;margin-top:12px}
+/* 编辑浮层 */
+#edit{position:fixed;left:0;top:0;right:0;bottom:0;background:#f4f4f2;z-index:50;display:none;flex-direction:column;padding:12px}
+#edit .ehd{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#edit .ehd b{font-size:15px}
+#edit .ehd a{font-size:13px;color:#777;text-decoration:none;padding:6px 10px}
+#edit textarea{flex:1;width:100%;border:1px solid #d8d8d4;border-radius:12px;padding:12px;font-size:15px;font-family:inherit;resize:none;outline:none;background:#fff;color:#171717}
+#edit textarea:focus{border-color:#171717}
+#edit .eops{display:flex;gap:8px;margin-top:10px}
+#edit .eops a{flex:1;text-align:center;padding:11px 4px;border-radius:10px;font-size:15px;font-weight:600;text-decoration:none}
+#edit .eops .sv{background:#171717;color:#fff}
+#edit .eops .cc{background:#fff;color:#171717;border:1px solid #d8d8d4}
 </style>
 </head>
 <body>
 <div class="addrow">
   <input id="inp" type="text" placeholder="输入待办，或点 🎙 语音">
-  <button class="sec" id="mic" style="display:none">🎙</button>
+  <button class="sec" id="mic">🎙</button>
   <button id="btn">添加</button>
 </div>
 <div class="tabs">
@@ -40,11 +50,16 @@ body{width:100%;padding:10px 12px 22px;line-height:1.4}
   <div class="tab" data-t="trash">垃圾桶</div>
 </div>
 <ul class="lst" id="lst"></ul>
-<div class="foot">每 5 秒自动同步 · 与阅读器 / 电脑端实时一致</div>
+
+<div id="edit">
+  <div class="ehd"><b>编辑待办</b><a href="act://editclose">取消</a></div>
+  <textarea id="etxt"></textarea>
+  <div class="eops"><a class="cc" href="act://editclose">取消</a><a class="sv" id="esave">保存</a></div>
+</div>
+
 <script>
 /*__DATA__*/
 /*__TAB__*/
-/*__MIC__*/
 var DATA=[]; try{ DATA=(typeof __DATA__!=='undefined')?JSON.parse(__DATA__):[]; }catch(e){}
 var tab=(typeof __TAB__!=='undefined')?__TAB__:'todo';
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -67,9 +82,13 @@ if(!rows.length){
     if(tab==='trash'){
       h+='<li><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+id+'</div>'
         +'<div class="ops"><a class="pri" href="act://restore/'+id+'">恢复到待办</a><a href="act://delete/'+id+'">彻底删除</a></div></li>';
+    }else if(tab==='todo'){
+      /* 待办：完成 + 编辑（扔掉只对已完成项开放） */
+      h+='<li><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+id+'</div>'
+        +'<div class="ops"><a class="pri" href="act://toggle/'+id+'">✓ 完成</a><a href="javascript:void(0)" data-editid="'+id+'">✎ 编辑</a></div></li>';
     }else{
-      h+='<li class="'+(x.done?'done':'')+'"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+id+'</div>'
-        +'<div class="ops"><a class="pri" href="act://toggle/'+id+'">'+(x.done?'取消完成':'✓ 完成')+'</a><a href="act://trash/'+id+'">扔掉</a></div></li>';
+      h+='<li class="done"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+id+'</div>'
+        +'<div class="ops"><a class="pri" href="act://toggle/'+id+'">取消完成</a><a href="act://trash/'+id+'">扔掉</a></div></li>';
     }
   });
   lst.innerHTML=h;
@@ -86,7 +105,6 @@ if(!rows.length){
 })();
 (function(){
   var inp=document.getElementById('inp'), btn=document.getElementById('btn');
-  if(typeof __MIC__!=='undefined'&&__MIC__){ document.getElementById('mic').style.display=''; }
   document.getElementById('mic').onclick=function(){ location.href='act://voice'; };
   function send(){
     var v=(inp.value||'').trim();
@@ -96,6 +114,33 @@ if(!rows.length){
   }
   btn.onclick=send;
   inp.onkeydown=function(e){ if(e && (e.key==='Enter'||e.keyCode===13)) send(); };
+})();
+/* ---------- 编辑浮层 ---------- */
+(function(){
+  var box=document.getElementById('edit'), ta=document.getElementById('etxt'), curId=0;
+  window.openEdit=function(id,text){
+    curId=id; ta.value=text||'';
+    box.style.display='flex';
+    try{ ta.focus(); ta.setSelectionRange(ta.value.length,ta.value.length); }catch(e){}
+  };
+  window.closeEdit=function(){ box.style.display='none'; ta.value=''; };
+  document.getElementById('esave').onclick=function(){
+    var v=(ta.value||'').trim();
+    if(!v||!curId)return;
+    location.href='act://save/'+curId+'/'+encodeURIComponent(v);
+  };
+  var links=document.querySelectorAll('[data-editid]');
+  for(var i=0;i<links.length;i++){
+    (function(a){
+      a.onclick=function(e){
+        e.preventDefault();
+        var id=parseInt(a.getAttribute('data-editid'),10);
+        var row=null;
+        for(var j=0;j<DATA.length;j++){ if(DATA[j].id===id){ row=DATA[j]; break; } }
+        if(row) window.openEdit(id,row.text);
+      };
+    })(links[i]);
+  }
 })();
 </script>
 </body>

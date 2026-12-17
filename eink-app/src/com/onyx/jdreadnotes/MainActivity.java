@@ -9,16 +9,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.content.Intent;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
-import android.widget.Toast;
+import android.view.inputmethod.InputMethodManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.util.ArrayList;
 
-/** 主界面：全屏 WebView 展示云端任务板，点击完成/扔垃圾桶，定时轮询 */
+/** 主界面：全屏 WebView 展示云端任务板，点击完成/编辑/扔垃圾桶，定时轮询 */
 public class MainActivity extends Activity {
     private WebView web;
     private NotesStore store;
@@ -27,7 +23,6 @@ public class MainActivity extends Activity {
     private String htmlTemplate;
     private String tab = "todo";
     private String lastData = null;
-    private SpeechRecognizer recognizer;
 
     /** 公网发送页地址 */
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
@@ -36,9 +31,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new NotesStore(this);
-        boolean mic = SpeechRecognizer.isRecognitionAvailable(this);
-        htmlTemplate = readAsset("notes.html")
-                .replace("/*__MIC__*/", "var __MIC__=" + mic + ";");
+        htmlTemplate = readAsset("notes.html");
 
         web = new WebView(this);
         setContentView(web);
@@ -65,7 +58,8 @@ public class MainActivity extends Activity {
         try { startService(new Intent(this, KeepAliveService.class)); } catch (Exception e) {}
     }
 
-    /** act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 · act://tab/done · act://voice */
+    /** act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 · act://edit/123
+     *  · act://save/123/新文本 · act://tab/done · act://voice · act://imepicker */
     private void handleAction(String url) {
         String[] p = url.substring("act://".length()).split("/");
         if (p.length < 1) return;
@@ -77,7 +71,45 @@ public class MainActivity extends Activity {
             return;
         }
         if ("voice".equals(action)) {
-            startVoice();
+            // 墨水屏语音：聚焦输入框 + 拉起输入法（推荐讯飞键盘，用键盘上的麦克风键说话）
+            ui.post(new Runnable() { public void run() {
+                web.evaluateJavascript("window.showVoice&&window.showVoice()", null);
+                try {
+                    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+                } catch (Exception e) {}
+            }});
+            return;
+        }
+        if ("imepicker".equals(action)) {
+            ui.post(new Runnable() { public void run() {
+                try {
+                    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    imm.showInputMethodPicker();
+                } catch (Exception e) {}
+            }});
+            return;
+        }
+        if ("edit".equals(action) && p.length >= 2) {
+            long id;
+            try { id = Long.parseLong(p[1]); } catch (Exception e) { return; }
+            String text = "";
+            org.json.JSONArray arr = store.all();
+            for (int i = 0; i < arr.length(); i++) {
+                if (arr.optJSONObject(i).optLong("id") == id) { text = arr.optJSONObject(i).optString("text"); break; }
+            }
+            final String js = "window.openEdit(" + id + "," + jsStr(text) + ")";
+            ui.post(new Runnable() { public void run() { web.evaluateJavascript(js, null); } });
+            return;
+        }
+        if ("save".equals(action) && p.length >= 3) {
+            long id;
+            try { id = Long.parseLong(p[1]); } catch (Exception e) { return; }
+            String text = url.substring(("act://save/" + p[1] + "/").length());
+            try { text = java.net.URLDecoder.decode(text, "UTF-8"); } catch (Exception e) {}
+            final String t = text.trim();
+            if (t.length() == 0) return;
+            sync.updateText(id, t);
             return;
         }
         if (p.length < 2) return;
@@ -96,53 +128,6 @@ public class MainActivity extends Activity {
             sync.setTrashed(id, false, null);
         } else if ("delete".equals(action)) {
             sync.remove(id, null);
-        }
-    }
-
-    /* ---------- 语音添加（设备无语音识别服务时按钮自动隐藏） ---------- */
-
-    private void startVoice() {
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            doVoice();
-        } else {
-            Toast.makeText(this, "本机没有语音识别服务", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void doVoice() {
-        try {
-            if (recognizer != null) { recognizer.destroy(); recognizer = null; }
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                public void onResults(Bundle results) {
-                    ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (list != null && list.size() > 0 && list.get(0) != null && list.get(0).trim().length() > 0) {
-                        sync.addText(list.get(0).trim());
-                        Toast.makeText(MainActivity.this, "已添加 ✓", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(MainActivity.this, "没听清，再试一次", Toast.LENGTH_SHORT).show();
-                    }
-                }
-                public void onError(int err) {
-                    String msg;
-                    if (err == SpeechRecognizer.ERROR_NO_MATCH || err == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) msg = "没听清，再试一次";
-                    else msg = "语音识别不可用（错误码 " + err + "）";
-                    Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
-                }
-                public void onReadyForSpeech(Bundle params) {}
-                public void onBeginningOfSpeech() {}
-                public void onRmsChanged(float rmsdB) {}
-                public void onBufferReceived(byte[] buffer) {}
-                public void onEndOfSpeech() {}
-                public void onPartialResults(Bundle partialResults) {}
-                public void onEvent(int eventType, Bundle params) {}
-            });
-            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
-            recognizer.startListening(i);
-        } catch (Exception e) {
-            Toast.makeText(this, "语音识别启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -192,7 +177,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (sync != null) sync.stop();
-        if (recognizer != null) { recognizer.destroy(); recognizer = null; }
         super.onDestroy();
     }
 
