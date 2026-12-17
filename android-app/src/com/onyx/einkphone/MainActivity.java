@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
         startPoll();
     }
 
-    /** act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 */
+    /** act://tab/x · act://add/文本 · act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 */
     private void handleAction(final String url) {
         final String[] p = url.substring("act://".length()).split("/");
         if (p.length < 1) return;
@@ -62,6 +62,26 @@ public class MainActivity extends Activity {
         if ("tab".equals(action)) {
             if (p.length >= 2) tab = p[1];
             ui.post(new Runnable() { public void run() { render(); } });
+            return;
+        }
+        if ("add".equals(action)) {
+            // p[1] 之后可能还有被 encode 后内容里不含 '/'，但 encodeURIComponent 不会产出 '/'，安全
+            String text = url.substring(("act://add/").length());
+            try { text = java.net.URLDecoder.decode(text, "UTF-8"); } catch (Exception e) {}
+            final String t = text.trim();
+            if (t.length() == 0) return;
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        CloudApi.add(t);
+                        ui.post(new Runnable() { public void run() { syncNow(); } });
+                    } catch (final Exception e) {
+                        ui.post(new Runnable() {
+                            public void run() { Toast.makeText(MainActivity.this, "添加失败：" + e.getMessage(), Toast.LENGTH_SHORT).show(); }
+                        });
+                    }
+                }
+            }, "act-add").start();
             return;
         }
         if (p.length < 2) return;
