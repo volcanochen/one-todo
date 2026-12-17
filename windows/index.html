@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发到 one-todo · 桌面版</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#f3f4f6;--card:#fff;--ink:#1f2937;--line:#e5e7eb;--mut:#6b7280;--accent:#111827;--ok:#0a7d3c;--err:#b3261e;--done:#9ca3af;--soft:#f9fafb}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:14px 20px;background:var(--accent);color:#fff;flex:none}
+header h1{font-size:16px;font-weight:600;letter-spacing:.5px}
+header .sp{flex:1}
+header .stat{font-size:12px;opacity:.85;display:flex;align-items:center;gap:6px}
+header .dot{width:8px;height:8px;border-radius:50%;background:#9ca3af}
+header .dot.on{background:#4ade80}
+.winbtns{display:flex;gap:4px}
+.winbtns button{width:26px;height:26px;border:none;background:rgba(255,255,255,.12);color:#fff;border-radius:6px;cursor:pointer;font-size:13px}
+.winbtns button:hover{background:rgba(255,255,255,.24)}
+.main{flex:1;display:flex;min-height:0}
+.side{width:210px;background:#fff;border-right:1px solid var(--line);padding:14px 12px;flex:none;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.side h2{font-size:11px;color:var(--mut);font-weight:600;letter-spacing:1px;text-transform:uppercase;margin:4px 4px 2px}
+.navitem{padding:10px 12px;border-radius:9px;cursor:pointer;display:flex;align-items:center;gap:9px;font-weight:500;color:var(--ink)}
+.navitem:hover{background:var(--soft)}
+.navitem.on{background:#f3f4f6;font-weight:600}
+.navitem .ic{width:18px;text-align:center}
+.navitem .n{margin-left:auto;background:#e5e7eb;border-radius:999px;padding:1px 7px;font-size:11px;color:var(--mut)}
+.navitem.on .n{background:var(--ink);color:#fff}
+.side .tip{margin-top:auto;font-size:11px;color:var(--mut);line-height:1.6;padding:8px 4px;border-top:1px solid var(--line)}
+.content{flex:1;display:flex;flex-direction:column;min-width:0}
+.composer{padding:16px 20px 12px;background:#fff;border-bottom:1px solid var(--line);flex:none}
+.composer label{font-size:12px;color:var(--mut);display:block;margin-bottom:7px}
+.composer textarea{width:100%;height:66px;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font-family:inherit;font-size:14px;resize:none;outline:none;background:var(--soft)}
+.composer textarea:focus{border-color:var(--accent);background:#fff}
+.composer .row{display:flex;gap:8px;margin-top:9px;align-items:center}
+.composer .hint{font-size:12px;color:var(--mut);flex:1}
+button{font-family:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:9px 14px;font-size:13px;font-weight:500}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.listwrap{flex:1;overflow:auto;padding:14px 20px 30px}
+.dropzone{border:2px dashed #c7cbd1;border-radius:14px;padding:22px;text-align:center;color:var(--mut);margin-bottom:16px;transition:.15s;background:#fafbfc}
+.dropzone.hot{border-color:var(--accent);background:#f0f1f3;color:var(--ink)}
+.dropzone b{color:var(--ink);font-size:16px;display:block;margin-bottom:4px}
+.lst{list-style:none;display:flex;flex-direction:column;gap:8px;max-width:760px}
+.lst li{background:#fff;border:1px solid var(--line);border-radius:11px;padding:12px 14px;display:flex;align-items:flex-start;gap:12px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.lst li:hover{border-color:#cbd0d6}
+.lst .check{width:22px;height:22px;border:2px solid #9ca3af;border-radius:6px;flex:none;cursor:pointer;margin-top:1px;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;background:#fff}
+.lst li.done .check{background:var(--ok);border-color:var(--ok)}
+.lst .body{flex:1;min-width:0}
+.lst .txt{white-space:pre-wrap;word-break:break-word;font-size:14px}
+.lst li.done .txt{text-decoration:line-through;color:var(--done)}
+.lst .meta{font-size:11px;color:var(--mut);margin-top:4px}
+.lst .ops{display:flex;gap:6px;flex:none;opacity:.35;transition:.15s}
+.lst li:hover .ops{opacity:1}
+.lst .ops button{padding:5px 9px;font-size:12px}
+.empty{text-align:center;color:var(--mut);padding:60px 20px}
+.empty b{display:block;font-size:34px;margin-bottom:10px;opacity:.4}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);background:var(--ink);color:#fff;padding:11px 20px;border-radius:999px;font-size:13px;opacity:0;transition:.22s;pointer-events:none;z-index:30}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{background:var(--err)}
+</style>
+</head>
+<body>
+<header>
+  <h1>发到 one-todo · 桌面版</h1>
+  <div class="sp"></div>
+  <div class="stat"><span class="dot" id="dot"></span><span id="stat">连接中…</span></div>
+  <div class="winbtns">
+    <button id="btnRefresh" title="刷新">↻</button>
+    <button id="btnMin" title="最小化">─</button>
+    <button id="btnClose" title="关闭">✕</button>
+  </div>
+</header>
+<div class="main">
+  <aside class="side">
+    <h2>视图</h2>
+    <div class="navitem on" data-tab="todo"><span class="ic">☰</span>待办<span class="n" id="nTodo">0</span></div>
+    <div class="navitem" data-tab="done"><span class="ic">✓</span>已完成<span class="n" id="nDone">0</span></div>
+    <div class="navitem" data-tab="trash"><span class="ic">🗑</span>垃圾桶<span class="n" id="nTrash">0</span></div>
+    <div class="tip">把文字 / 文件直接拖到右侧虚线框，即可发送到墨水屏。也可以从浏览器里选中文字拖进来。</div>
+  </aside>
+  <div class="content">
+    <div class="composer">
+      <label id="tip">写点什么，点发送后出现在阅读器屏幕上</label>
+      <textarea id="txt" placeholder="例如：下午 3 点开会，带上报吿…"></textarea>
+      <div class="row"><span class="hint">Ctrl + Enter 快速发送</span><button class="primary" id="send">发送到墨水屏</button></div>
+    </div>
+    <div class="listwrap">
+      <div class="dropzone" id="drop"><b>⬇ 拖放这里发送</b>把文字、链接或文本文件拖到这里</div>
+      <ul class="lst" id="lst"></ul>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+/* -------- 与公网、手机、墨水屏共用同一份云端任务表 -------- */
+var EP="https://eink-notes.app.workbuddy.host/.cloud/database/rest/notes";
+var KEY="wbpk_JTSiVwViLeQIy7z7Ctz5W9_bkMsOIQi6ZO5joWhXpWJOz0mvE51e4p8";
+var H={"x-wb-webapp-access-key":KEY,"Content-Type":"application/json","Accept":"application/json"};
+var tab="todo", all=[];
+
+async function api(path,opt){
+  opt=opt||{};
+  var init={method:opt.method||"GET",headers:H};
+  if(opt.body) init.body=JSON.stringify(opt.body);
+  var r=await fetch(EP+path,init);
+  if(!r.ok && r.status!==204) throw new Error("HTTP "+r.status);
+  if(r.status===204) return null;
+  var t=await r.text(); return t?JSON.parse(t):null;
+}
+function setStat(ok,msg){document.getElementById('dot').className='dot'+(ok?' on':'');document.getElementById('stat').textContent=msg;}
+function toast(m,e){var t=document.getElementById('toast');t.textContent=m;t.className='show'+(e?' err':'');clearTimeout(t._tm);t._tm=setTimeout(function(){t.className='';},2200);}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function fmt(ts){var d=new Date(ts);return (d.getMonth()+1)+'/'+d.getDate()+' '+(('0'+d.getHours()).slice(-2))+':'+('0'+d.getMinutes()).slice(-2);}
+
+async function load(){
+  try{all=await api("?select=id,text,done,trashed,created_at&order=id.desc&limit=300")||[];setStat(true,'已连接');render();}
+  catch(e){setStat(false,'连接失败');document.getElementById('lst').innerHTML='<li class="empty">读取失败：'+esc(e.message)+'</li>';}
+}
+function render(){
+  var todo=all.filter(function(x){return !x.trashed&&!x.done;}).length;
+  var done=all.filter(function(x){return !x.trashed&&x.done;}).length;
+  var trash=all.filter(function(x){return x.trashed;}).length;
+  document.getElementById('nTodo').textContent=todo;
+  document.getElementById('nDone').textContent=done;
+  document.getElementById('nTrash').textContent=trash;
+  document.getElementById('tip').textContent= tab==='trash'?'垃圾桶内容可随时恢复；发送新内容会回到待办':'写点什么，点发送后出现在阅读器屏幕上';
+  document.getElementById('txt').disabled = tab==='trash';
+  document.getElementById('send').disabled = tab==='trash';
+  var rows = tab==='todo'?all.filter(function(x){return !x.trashed&&!x.done;})
+            :tab==='done'?all.filter(function(x){return !x.trashed&&x.done;})
+            :all.filter(function(x){return x.trashed;});
+  var ul=document.getElementById('lst');
+  if(!rows.length){
+    var m=tab==='todo'?'还没有待办，拖点东西过来或直接输入':tab==='done'?'还没有完成的事项':'垃圾桶是空的';
+    ul.innerHTML='<li class="empty"><b>✓</b>'+m+'</li>'; return;
+  }
+  var h='';
+  rows.forEach(function(x){
+    if(tab==='trash'){
+      h+='<li><div class="body"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+x.id+'</div></div>'
+        +'<div class="ops" style="opacity:1"><button data-a="restore" data-id="'+x.id+'">恢复</button><button data-a="del" data-id="'+x.id+'">彻底删除</button></div></li>';
+    }else{
+      h+='<li class="'+(x.done?'done':'')+'"><div class="check" data-a="toggle" data-id="'+x.id+'">'+(x.done?'✓':'')+'</div>'
+        +'<div class="body"><div class="txt">'+esc(x.text)+'</div><div class="meta">'+fmt(x.created_at)+' · #'+x.id+'</div></div>'
+        +'<div class="ops"><button data-a="toggle" data-id="'+x.id+'">'+(x.done?'取消':'完成')+'</button><button data-a="trash" data-id="'+x.id+'">扔掉</button></div></li>';
+    }
+  });
+  ul.innerHTML=h;
+  ul.querySelectorAll('[data-a]').forEach(function(el){
+    el.onclick=function(){act(el.getAttribute('data-a'),parseInt(el.getAttribute('data-id'),10));};
+  });
+}
+async function act(a,id){
+  try{
+    if(a==='toggle'){var r=all.filter(function(x){return x.id===id;})[0];await api("?id=eq."+id,{method:"PATCH",body:{done:!r.done}});toast(r.done?'已取消完成':'已完成 ✓');}
+    else if(a==='trash'){await api("?id=eq."+id,{method:"PATCH",body:{trashed:true}});toast('已扔进垃圾桶');}
+    else if(a==='restore'){await api("?id=eq."+id,{method:"PATCH",body:{trashed:false,done:false}});toast('已恢复到待办');}
+    else if(a==='del'){if(!confirm('彻底删除这条？不可恢复。'))return;await api("?id=eq."+id,{method:"DELETE"});toast('已彻底删除');}
+    load();
+  }catch(e){toast('操作失败：'+e.message,true);}
+}
+async function sendText(text){
+  text=(text||'').trim(); if(!text){toast('内容为空',true);return;}
+  try{await api("",{method:"POST",body:{text:text,device:'jdread1'}});toast('已发送 ✓');tab='todo';syncTabs();load();}
+  catch(e){toast('发送失败：'+e.message,true);}
+}
+document.getElementById('send').onclick=function(){sendText(document.getElementById('txt').value);document.getElementById('txt').value='';};
+document.getElementById('txt').addEventListener('keydown',function(e){if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();document.getElementById('send').click();}});
+function syncTabs(){document.querySelectorAll('.navitem').forEach(function(t){t.className='navitem'+(t.getAttribute('data-tab')===tab?' on':'');});}
+document.querySelectorAll('.navitem').forEach(function(t){t.onclick=function(){tab=t.getAttribute('data-tab');syncTabs();render();};});
+document.getElementById('btnRefresh').onclick=load;
+document.getElementById('btnMin').onclick=function(){try{window.chrome&&window.chrome.webview?window.chrome.webview.postMessage('min'):window.open('','_self','');}catch(e){}};
+document.getElementById('btnClose').onclick=function(){window.close();};
+
+/* -------- 拖放发送：文字 / 链接 / 文本文件 -------- */
+var drop=document.getElementById('drop');
+['dragenter','dragover'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();e.stopPropagation();drop.classList.add('hot');});});
+['dragleave','drop'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();e.stopPropagation();drop.classList.remove('hot');});});
+document.addEventListener('dragover',function(e){e.preventDefault();});
+document.addEventListener('drop',function(e){e.preventDefault();});
+drop.addEventListener('drop',function(e){
+  var dt=e.dataTransfer; if(!dt)return;
+  var text=dt.getData('text/plain');
+  var files=dt.files;
+  if(files&&files.length){
+    var pending=files.length;
+    Array.prototype.forEach.call(files,function(f){
+      if(f.type.indexOf('text/')===0||/\.(txt|md|json|csv|log|xml|html|js|py|ini|yaml|yml)$/i.test(f.name)){
+        var rd=new FileReader();
+        rd.onload=function(){sendText('【'+f.name+'】\n'+rd.result);if(!--pending)load();};
+        rd.onerror=function(){sendText('【文件】'+f.name);if(!--pending)load();};
+        rd.readAsText(f,'UTF-8');
+      }else{
+        sendText('【文件】'+f.name+'（'+Math.round(f.size/1024)+' KB，非文本文件仅记录文件名）');
+        if(!--pending)load();
+      }
+    });
+  }else if(text){ sendText(text); }
+});
+
+load(); setInterval(load,15000);
+</script>
+</body>
+</html>

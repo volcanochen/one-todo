@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>one-todo</title>
+<script src="qrcode.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{padding:10px 14px 26px}
+.hd{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #000;padding-bottom:8px;margin-bottom:8px}
+.title{font-size:30px;font-weight:700;letter-spacing:2px}
+.cnt{font-size:15px;border:2px solid #000;padding:2px 9px;font-weight:700}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tab{flex:1;text-align:center;border:2px solid #000;padding:7px 4px;font-size:15px;font-weight:700;background:#fff;color:#000}
+.tab.on{border-width:3px;font-weight:900;text-decoration:underline;outline:2px solid #000;outline-offset:-5px}
+.card{border:2px solid #000;padding:10px 12px;margin-bottom:10px}
+.card .lb{font-size:13px;font-weight:700;letter-spacing:1px;margin-bottom:6px}
+.url{font-size:15px;font-weight:700;word-break:break-all;line-height:1.45}
+.qrbox{display:flex;align-items:center;gap:12px;margin-top:8px}
+#qr{width:104px;height:104px;flex:none;border:2px solid #000;overflow:hidden}
+#qr img,#qr canvas{display:block;width:100px!important;height:100px!important}
+.hint{font-size:13px;line-height:1.6;flex:1}
+.hint b{font-weight:700}
+.list{margin-top:4px}
+.item{border:2px solid #000;padding:10px 12px;margin-bottom:9px;page-break-inside:avoid}
+.item.done{border-style:dashed}
+.meta{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;border-bottom:1px solid #000;padding-bottom:4px;margin-bottom:6px}
+.txt{font-size:19px;line-height:1.5;word-break:break-word;white-space:pre-wrap}
+.item.done .txt{text-decoration:line-through}
+.ops{display:flex;gap:8px;margin-top:8px}
+.ops a{flex:1;text-align:center;border:2px solid #000;padding:7px 4px;font-size:14px;font-weight:700;text-decoration:none;color:#000;background:#fff}
+.ops a.solid{background:#fff;color:#000;border-width:3px;text-decoration:underline}
+.empty{text-align:center;font-size:18px;padding:40px 10px;color:#000;border:2px dashed #000;margin-top:12px;line-height:1.7}
+.ft{font-size:12px;text-align:center;margin-top:16px;border-top:1px solid #000;padding-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd"><div class="title">one-todo</div><div class="cnt" id="cnt">0</div></div>
+  <div class="tabs">
+    <div class="tab on" data-t="todo">待办</div>
+    <div class="tab" data-t="done">已完成</div>
+    <div class="tab" data-t="trash">垃圾桶</div>
+  </div>
+  <div class="card" id="sendCard">
+    <div class="lb">扫码发送 · 任意网络</div>
+    <div class="url" id="url">—</div>
+    <div class="qrbox">
+      <div id="qr"></div>
+      <div class="hint">手机扫码<br>打开发送页<br><b>点完成 / 扔掉</b><br>三端实时同步</div>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="ft">点击顶部标签切换 · 每 5 秒自动同步</div>
+</div>
+
+<script>
+/*__DATA__*/
+/*__URL__*/
+/*__TAB__*/
+var DATA=[]; try{ DATA=(typeof __DATA__!=='undefined')?JSON.parse(__DATA__):[]; }catch(e){}
+var URL=(typeof __URL__!=='undefined')?__URL__:'';
+var tab=(typeof __TAB__!=='undefined')?__TAB__:'todo';
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function render(){
+  var rows=[];
+  if(tab==='todo') rows=DATA.filter(function(x){return !x.trashed&&!x.done;});
+  else if(tab==='done') rows=DATA.filter(function(x){return !x.trashed&&x.done;});
+  else rows=DATA.filter(function(x){return x.trashed;});
+  var active=DATA.filter(function(x){return !x.trashed&&!x.done;}).length;
+  var trashN=DATA.filter(function(x){return x.trashed;}).length;
+  document.getElementById('cnt').textContent=active+(trashN?' / 🗑'+trashN:'');
+  document.getElementById('sendCard').style.display = tab==='trash'?'none':'';
+  var tabs=document.querySelectorAll('.tab');
+  for(var i=0;i<tabs.length;i++){ tabs[i].className='tab'+(tabs[i].getAttribute('data-t')===tab?' on':''); }
+  var box=document.getElementById('list');
+  if(!rows.length){
+    box.innerHTML='<div class="empty">'+(tab==='todo'?'暂无待办<br>扫码发送第一条':tab==='done'?'暂无已完成':'垃圾桶是空的')+'</div>';
+  }else{
+    var h='';
+    rows.forEach(function(x){
+      var id=x.id;
+      if(tab==='trash'){
+        h+='<div class="item"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>垃圾</span></div>'
+          +'<div class="txt">'+esc(x.text||'')+'</div>'
+          +'<div class="ops"><a class="solid" href="act://restore/'+id+'">恢复</a><a href="act://delete/'+id+'">彻底删除</a></div></div>';
+      }else{
+        h+='<div class="item'+(x.done?' done':'')+'"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>'+(x.done?'已完成':'待办')+'</span></div>'
+          +'<div class="txt">'+esc(x.text||'')+'</div>'
+          +'<div class="ops"><a class="solid" href="act://toggle/'+id+'">'+(x.done?'取消完成':'✓ 完成')+'</a><a href="act://trash/'+id+'">扔掉</a></div></div>';
+      }
+    });
+    box.innerHTML=h;
+  }
+}
+(function(){
+  var tabs=document.querySelectorAll('.tab');
+  for(var i=0;i<tabs.length;i++){
+    (function(t){ t.onclick=function(){ location.href='act://tab/'+t.getAttribute('data-t'); }; })(tabs[i]);
+  }
+})();
+(function(){
+  if(!URL) return;
+  var el=document.getElementById('url'); el.textContent=URL;
+  try{
+    if(typeof QRCode!=='undefined'){
+      var box=document.getElementById('qr'); box.innerHTML='';
+      new QRCode(box,{text:URL,width:96,height:96,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+    }
+  }catch(e){}
+})();
+render();
+</script>
+</body>
+</html>

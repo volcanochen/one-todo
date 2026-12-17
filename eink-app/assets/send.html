@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>发到墨水屏</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f4f4f4;color:#111;max-width:640px;margin:0 auto}
+.hd{background:#111;color:#fff;padding:16px 18px;display:flex;justify-content:space-between;align-items:center}
+.hd h1{font-size:19px;font-weight:600}
+.hd span{font-size:12px;opacity:.7}
+.live{font-size:12px;padding:4px 9px;border:1px solid #fff;border-radius:20px}
+.main{padding:14px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+textarea{width:100%;min-height:110px;font-size:17px;line-height:1.5;border:1px solid #ccc;border-radius:9px;padding:12px;resize:vertical;font-family:inherit}
+textarea:focus{outline:none;border-color:#111}
+.row{display:flex;gap:9px;margin-top:11px}
+button{font-family:inherit;font-size:15px;border:none;border-radius:9px;padding:12px;cursor:pointer}
+.primary{flex:1;background:#111;color:#fff;font-weight:600;font-size:16px}
+.primary:active{background:#333}
+.ghost{background:#eee;color:#111}
+.quick{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
+.quick button{background:#f0f0f0;color:#111;font-size:13px;padding:7px 11px;border:1px solid #ddd}
+.sec-t{font-size:13px;color:#888;margin:16px 4px 8px;font-weight:600}
+.item{background:#fff;border-radius:10px;padding:12px 14px;margin-bottom:9px}
+.item .m{display:flex;justify-content:space-between;font-size:12px;color:#999;margin-bottom:5px}
+.item .x{font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.item .del{background:none;color:#c00;font-size:12px;padding:0 4px}
+.toast{position:fixed;left:50%;top:22px;transform:translateX(-50%);background:#111;color:#fff;padding:11px 22px;border-radius:24px;font-size:14px;opacity:0;transition:opacity .2s;z-index:99;pointer-events:none}
+.toast.show{opacity:1}
+.empty{text-align:center;color:#bbb;font-size:14px;padding:22px}
+</style>
+</head>
+<body>
+<div class="hd">
+  <div><h1>发到墨水屏</h1><span id="dev">JDRead 速记板</span></div>
+  <div class="live" id="live">● 连接中</div>
+</div>
+
+<div class="main">
+  <div class="card">
+    <textarea id="txt" placeholder="在这里输入要显示在墨水屏上的内容…" autofocus></textarea>
+    <div class="row">
+      <button class="primary" onclick="send()">发送到墨水屏</button>
+      <button class="ghost" onclick="clearBox()">清空</button>
+    </div>
+    <div class="quick" id="quick"></div>
+  </div>
+
+  <div class="sec-t">最近发送</div>
+  <div id="hist"><div class="empty">加载中…</div></div>
+</div>
+
+<div class="toast" id="toast">已发送 ✓</div>
+
+<script>
+var QUICK=['在忙，稍后回复','收到','好的','马上来','请稍等','我出门了','晚上联系'];
+var qbox=document.getElementById('quick');
+QUICK.forEach(function(t){
+  var b=document.createElement('button');b.textContent=t;
+  b.onclick=function(){document.getElementById('txt').value=t;send();};
+  qbox.appendChild(b);
+});
+
+function toast(msg){
+  var t=document.getElementById('toast');t.textContent=msg;t.className='toast show';
+  setTimeout(function(){t.className='toast';},1500);
+}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+function send(){
+  var txt=document.getElementById('txt').value.trim();
+  if(!txt){toast('先写点内容');return;}
+  fetch('/add?text='+encodeURIComponent(txt),{method:'GET'})
+    .then(function(r){return r.json();})
+    .then(function(){document.getElementById('txt').value='';toast('已发送 ✓');loadHist();})
+    .catch(function(){toast('发送失败，检查同一 WiFi');});
+}
+function clearBox(){document.getElementById('txt').value='';}
+
+function loadHist(){
+  fetch('/notes')
+    .then(function(r){return r.json();})
+    .then(function(items){
+      document.getElementById('live').textContent='● 已连接';
+      var h=document.getElementById('hist');
+      if(!items.length){h.innerHTML='<div class="empty">还没有内容</div>';return;}
+      var out='';
+      for(var i=items.length-1;i>=0;i--){
+        var it=items[i];
+        out+='<div class="item"><div class="m"><span>'+esc(it.time||'')+'</span>'
+          +'<button class="del" onclick="del('+it.id+')">删除</button></div>'
+          +'<div class="x">'+esc(it.text||'')+'</div></div>';
+      }
+      h.innerHTML=out;
+    })
+    .catch(function(){document.getElementById('live').textContent='● 连接失败';});
+}
+function del(id){
+  fetch('/remove?id='+id,{method:'GET'})
+    .then(function(){toast('已删除');loadHist();});
+}
+loadHist();
+setInterval(loadHist,8000);
+</script>
+</body>
+</html>

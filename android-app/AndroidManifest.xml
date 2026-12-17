@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.onyx.einkphone"
+    android:versionCode="2"
+    android:versionName="1.1">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="30"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:label="发到 one-todo" android:allowBackup="true" android:icon="@android:drawable/ic_menu_save">
+
+        <!-- 主界面：任务板 -->
+        <activity android:name="com.onyx.einkphone.MainActivity" android:exported="true" android:label="发到 one-todo">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <!-- 分享接收：出现在系统分享列表，任意 App 分享文本/链接时点它即可添加 -->
+        <activity android:name="com.onyx.einkphone.ShareActivity" android:label="发到 one-todo" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:noHistory="true" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/*"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#171717">
+<title>发到 one-todo</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--bg:#f4f4f2;--card:#fff;--ink:#171717;--line:#d8d8d4;--mut:#777;--accent:#171717;--ok:#0a7d3c;--err:#b3261e;--done:#9a9a9a}
+html,body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+body{max-width:560px;margin:0 auto;padding:18px 16px calc(28px + env(safe-area-inset-bottom));line-height:1.5}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:20px;font-weight:600;letter-spacing:.5px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px;vertical-align:middle}
+.dot.on{background:var(--ok)}
+.status{font-size:12px;color:var(--mut)}
+.tabs{display:flex;gap:4px;background:#e9e9e6;border-radius:12px;padding:4px;margin-bottom:14px}
+.tab{flex:1;text-align:center;padding:9px 4px;font-size:14px;font-weight:500;border-radius:9px;cursor:pointer;color:var(--mut)}
+.tab.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:8px;font-weight:500}
+textarea{width:100%;min-height:88px;border:1px solid var(--line);border-radius:12px;padding:13px 14px;font-size:17px;font-family:inherit;resize:vertical;background:#fff;color:var(--ink);outline:none}
+textarea:focus{border-color:var(--accent)}
+.row{display:flex;gap:8px;margin-top:12px}
+button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:12px;padding:12px 16px;font-size:15px;font-family:inherit;font-weight:500;cursor:pointer;transition:transform .08s}
+button:active{transform:scale(.97)}
+.send{flex:1;background:var(--accent);color:#fff;border-color:var(--accent);font-size:16px;font-weight:600}
+.send:disabled{opacity:.45}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer}
+.chip:active{background:#eee}
+.hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.hd h2{font-size:14px;font-weight:600}
+.mini{font-size:12px;color:var(--mut);border:none;background:none;padding:4px;cursor:pointer}
+.hist{list-style:none;max-height:420px;overflow:auto}
+.hist li{border-top:1px solid var(--line);padding:11px 2px;font-size:15px;word-break:break-word;display:flex;align-items:flex-start;gap:10px}
+.hist li:first-child{border-top:none}
+.hist .body{flex:1;min-width:0}
+.hist .t{font-size:11px;color:var(--mut);display:block;margin-bottom:3px}
+.hist .txt{white-space:pre-wrap;line-height:1.45}
+.hist li.done .txt{text-decoration:line-through;color:var(--done)}
+.act{display:flex;gap:6px;flex:none;align-items:center}
+.act button{padding:6px 9px;font-size:12px;border-radius:9px}
+.act .primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.empty{text-align:center;color:var(--mut);font-size:13px;padding:18px 0;list-style:none}
+#toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:9;white-space:nowrap}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{background:var(--err)}
+.foot{text-align:center;font-size:11px;color:var(--mut);margin-top:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>发到 one-todo</h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="stat">连接中…</span></div>
+</header>
+
+<div class="tabs">
+  <div class="tab on" data-tab="todo">待办</div>
+  <div class="tab" data-tab="done">已完成</div>
+  <div class="tab" data-tab="trash">垃圾桶 <span id="trashN"></span></div>
+</div>
+
+<div class="card">
+  <label for="txt" id="tip">写点什么，点发送后出现在阅读器屏幕上</label>
+  <textarea id="txt" placeholder="例如：下午 3 点开会，带上报吿…" autocomplete="off"></textarea>
+  <div class="row"><button class="send" id="send">发送</button></div>
+</div>
+
+<div class="card" id="quickCard">
+  <label>快捷短语（点一下直接填入）</label>
+  <div class="chips" id="chips"></div>
+</div>
+
+<div class="card">
+  <div class="hd"><h2 id="listTitle">待办事项</h2><button class="mini" id="mini">刷新</button></div>
+  <ul class="hist" id="hist"><li class="empty">加载中…</li></ul>
+</div>
+
+<div class="foot">one-todo · 点击完成 · 划线 · 扔垃圾桶</div>
+<div id="toast"></div>
+
+<script>
+/* ---------- 共用配置：所有客户端指向同一个云端任务表 ---------- */
+var EP = "https://eink-notes.app.workbuddy.host/.cloud/database/rest/notes";
+var KEY = "wbpk_JTSiVwViLeQIy7z7Ctz5W9_bkMsOIQi6ZO5joWhXpWJOz0mvE51e4p8";
+var HEAD = { "x-wb-webapp-access-key": KEY, "Content-Type": "application/json", "Accept": "application/json" };
+var tab = "todo";
+var all = [];
+
+async function api(path, opt) {
+  opt = opt || {};
+  var init = { method: opt.method || "GET", headers: HEAD };
+  if (opt.body) init.body = JSON.stringify(opt.body);
+  var r = await fetch(EP + path, init);
+  if (!r.ok && r.status !== 204) throw new Error("HTTP " + r.status);
+  if (r.status === 204 || r.status === 201 && !r.headers.get("content-length")) return null;
+  var t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+function setStat(ok,msg){ document.getElementById('dot').className='dot'+(ok?' on':''); document.getElementById('stat').textContent=msg; }
+function toast(msg,err){ var t=document.getElementById('toast'); t.textContent=msg; t.className='show'+(err?' err':''); clearTimeout(t._tm); t._tm=setTimeout(function(){t.className='';},2200); }
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function fmt(ts){ var d=new Date(ts); return (d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+
+async function load(){
+  try{
+    all = await api("?select=id,text,done,trashed,created_at&order=id.desc&limit=200") || [];
+    setStat(true,"已连接");
+    render();
+  }catch(e){ setStat(false,"连接失败"); document.getElementById('hist').innerHTML='<li class="empty">读取失败：'+esc(e.message)+'</li>'; }
+}
+
+function rowsForTab(){
+  if(tab==="todo") return all.filter(function(x){return !x.trashed && !x.done;});
+  if(tab==="done") return all.filter(function(x){return !x.trashed && x.done;});
+  return all.filter(function(x){return x.trashed;});
+}
+function render(){
+  var rows=rowsForTab();
+  var trashN=all.filter(function(x){return x.trashed;}).length;
+  document.getElementById('trashN').textContent=trashN?'('+trashN+')':'';
+  document.getElementById('listTitle').textContent= tab==='todo'?'待办事项':tab==='done'?'已完成':'垃圾桶';
+  document.getElementById('tip').textContent= tab==='trash' ? '垃圾桶内容可随时恢复；发送新内容会回到待办' : '写点什么，点发送后出现在阅读器屏幕上';
+  document.getElementById('quickCard').style.display = tab==='trash'?'none':'';
+  var ul=document.getElementById('hist');
+  if(!rows.length){
+    var msg = tab==='todo'?'还没有待办，写一条试试':tab==='done'?'还没有完成的事项':'垃圾桶是空的';
+    ul.innerHTML='<li class="empty">'+msg+'</li>';
+    return;
+  }
+  var h='';
+  rows.forEach(function(x){
+    var act;
+    if(tab==='trash'){
+      act='<div class="act"><button data-a="restore" data-id="'+x.id+'">恢复</button><button data-a="del" data-id="'+x.id+'">删除</button></div>';
+    }else{
+      var label=x.done?'取消完成':'完成';
+      act='<div class="act"><button class="primary" data-a="toggle" data-id="'+x.id+'">'+label+'</button><button data-a="trash" data-id="'+x.id+'">扔掉</button></div>';
+    }
+    h+='<li class="'+(x.done?'done':'')+'"><div class="body"><span class="t">'+fmt(x.created_at)+' · #'+x.id+'</span><span class="txt">'+esc(x.text)+'</span></div>'+act+'</li>';
+  });
+  ul.innerHTML=h;
+  ul.querySelectorAll('button[data-a]').forEach(function(b){
+    b.onclick=function(){ action(b.getAttribute('data-a'), parseInt(b.getAttribute('data-id'),10)); };
+  });
+}
+
+async function action(a,id){
+  try{
+    if(a==='toggle'){
+      var row=all.filter(function(x){return x.id===id;})[0];
+      await api("?id=eq."+id,{method:"PATCH",body:{done:!row.done}});
+      toast(row.done?'已取消完成':'已完成 ✓');
+    }else if(a==='trash'){
+      await api("?id=eq."+id,{method:"PATCH",body:{trashed:true}});
+      toast('已扔进垃圾桶');
+    }else if(a==='restore'){
+      await api("?id=eq."+id,{method:"PATCH",body:{trashed:false,done:false}});
+      toast('已恢复到待办');
+    }else if(a==='del'){
+      if(!confirm('彻底删除这条？不可恢复。')) return;
+      await api("?id=eq."+id,{method:"DELETE"});
+      toast('已彻底删除');
+    }
+    load();
+  }catch(e){ toast('操作失败：'+e.message,true); }
+}
+
+async function send(){
+  var el=document.getElementById('txt');
+  var text=el.value.trim();
+  if(!text){ toast('先写点内容',true); el.focus(); return; }
+  var btn=document.getElementById('send');
+  btn.disabled=true; btn.textContent='发送中…';
+  try{
+    await api("",{method:"POST",body:{text:text,device:'jdread1'}});
+    el.value=''; toast('已发送 ✓'); tab='todo'; syncTabs(); load();
+  }catch(e){ toast('发送失败：'+e.message,true); }
+  btn.disabled=false; btn.textContent='发送';
+}
+function syncTabs(){ document.querySelectorAll('.tab').forEach(function(t){ t.className='tab'+(t.getAttribute('data-tab')===tab?' on':''); }); }
+document.querySelectorAll('.tab').forEach(function(t){
+  t.onclick=function(){ tab=t.getAttribute('data-tab'); syncTabs(); render(); };
+});
+
+var QUICK=['收到','在忙，稍后回复','马上来','好的','开会中','记得买东西','到家了'];
+function buildChips(){
+  var box=document.getElementById('chips');
+  box.innerHTML=QUICK.map(function(q){return '<button class="chip" data-q="'+esc(q)+'">'+esc(q)+'</button>';}).join('');
+  box.querySelectorAll('.chip').forEach(function(b){
+    b.onclick=function(){ var el=document.getElementById('txt'); el.value=(el.value.trim()?el.value.trim()+' ':'')+b.getAttribute('data-q'); el.focus(); };
+  });
+}
+document.getElementById('send').onclick=send;
+document.getElementById('txt').addEventListener('keydown',function(e){ if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){ e.preventDefault(); send(); }});
+document.getElementById('mini').onclick=load;
+buildChips(); load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>
