@@ -258,6 +258,21 @@ public class MainActivity extends Activity {
                             releaseSleepCaptureLocks(); // 万一截图流程被异常中断，亮屏时兜底释放
                             // 唤醒立即拉一次云端，避免亮屏后最长 30 秒才看到新任务
                             if (sync != null) sync.syncOnce();
+                            // 固件唤醒时会自动把 JDRead 主页（带密码的 ExternalActivity）拉到前台，
+                            // 延迟 800ms 把 one-todo 拉回最前，盖过密码页 → 唤醒直接进 one-todo
+                            ui.postDelayed(new Runnable() {
+                                public void run() {
+                                    try {
+                                        Intent self = new Intent(MainActivity.this, MainActivity.class);
+                                        self.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                                | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                        startActivity(self);
+                                    } catch (Throwable e) {
+                                        android.util.Log.w("todo-standby", "wake-front failed: " + e);
+                                    }
+                                }
+                            }, 800);
                         }
                     }
                 });
