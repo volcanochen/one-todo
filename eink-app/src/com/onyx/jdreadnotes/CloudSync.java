@@ -68,8 +68,11 @@ public class CloudSync {
         if (worker != null) worker.interrupt();
     }
 
-    /** 立即同步一次 */
-    public void syncOnce() {
+    /** 立即同步一次（不关心完成时机） */
+    public void syncOnce() { syncOnce(null); }
+
+    /** 立即同步一次，完成后在 UI 线程回调（无论成功失败）——用于息屏前强制刷新最新数据 */
+    public void syncOnce(final Runnable onDone) {
         new Thread(new Runnable() {
             public void run() {
                 try {
@@ -80,6 +83,7 @@ public class CloudSync {
                 } catch (Throwable e) {
                     Log.e("CloudSync", "once error: " + e, e);
                 }
+                if (onDone != null) ui.post(onDone);
             }
         }, "cloud-sync-once").start();
     }

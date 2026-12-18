@@ -31,6 +31,9 @@ public class MainActivity extends Activity {
     private String tab = "todo";
     private String lastData = null;
     private BroadcastReceiver screenReceiver;
+    /** 仅息屏瞬间短暂持有的锁（6 秒自动超时释放）：保证"先同步→再截图"能跑完。平时休眠零锁零功耗 */
+    private android.os.PowerManager.WakeLock cpuLock;
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
 
     /** 公网发送页地址 */
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
@@ -66,6 +69,7 @@ public class MainActivity extends Activity {
         sync.start();
         try { startService(new Intent(this, KeepAliveService.class)); } catch (Exception e) {}
         registerScreenReceiver();
+        initSleepCaptureLocks();
     }
 
     /** act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 · act://edit/123
@@ -189,8 +193,38 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    /** 息屏截图任务：captureStandby 开头会移除 pending 的本任务防重复 */
+    private final Runnable captureRun = new Runnable() { public void run() { captureStandby(); } };
+
+    /** 初始化息屏瞬间用的短时锁：CPU 挂起和 WiFi 睡眠都会打断"同步→截图"流程，
+     *  所以 SCREEN_OFF 时短暂持锁（6 秒超时自动释放），截图完成后立即释放，平时休眠零锁 */
+    private void initSleepCaptureLocks() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            cpuLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "todo:sleepcap");
+            cpuLock.setReferenceCounted(false);
+        } catch (Throwable e) {}
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getSystemService(WIFI_SERVICE);
+            wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "todo:sleepcap");
+            wifiLock.setReferenceCounted(false);
+        } catch (Throwable e) {}
+    }
+
+    private void holdSleepCaptureLocks() {
+        try { if (cpuLock != null) cpuLock.acquire(6000); } catch (Throwable e) {} // CPU 锁自带超时
+        try { if (wifiLock != null) wifiLock.acquire(); } catch (Throwable e) {}   // WifiLock 需手动释放（见 releaseSleepCaptureLocks）
+    }
+
+    private void releaseSleepCaptureLocks() {
+        try { if (cpuLock != null && cpuLock.isHeld()) cpuLock.release(); } catch (Throwable e) {}
+        try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Throwable e) {}
+    }
+
     /** 息屏/亮屏广播 → 息屏瞬间把当前画面（todo+大时钟，标记"休眠中"）写成固件待机图，
-     *  固件息屏时从 /data/local/assets/images/ 读取待机图刷到墨水屏面板 */
+     *  固件息屏时从 /data/local/assets/images/ 读取待机图刷到墨水屏面板。
+     *  时序保证息屏画面不过期：入睡 → 立即强制拉一次云端 → 渲染完成后再截图；
+     *  网络卡死时由 4 秒保底定时器兜底（用入睡瞬间的画面，绝不留过期旧图） */
     private void registerScreenReceiver() {
         screenReceiver = new BroadcastReceiver() {
             public void onReceive(Context context, Intent i) {
@@ -198,16 +232,32 @@ public class MainActivity extends Activity {
                 ui.post(new Runnable() {
                     public void run() {
                         if (Intent.ACTION_SCREEN_OFF.equals(act)) {
+                            // 先短暂持锁（6 秒超时自动释放）：防止 CPU 挂起/WiFi 睡眠打断同步+截图
+                            holdSleepCaptureLocks();
                             String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                                     .format(new java.util.Date());
                             // 徽章切"休眠中"，大时钟强制跳到当前时间（平时分钟级才刷新）
                             web.evaluateJavascript(
                                 "window.setPwr&&window.setPwr('休眠中 ' + " + jsStr(t) + ");" +
                                 "var c=document.getElementById('clk'); if(c)c.textContent=" + jsStr(t) + ";", null);
-                            // 等 JS 生效并渲染后，把 WebView 画面写成固件待机图
-                            ui.postDelayed(new Runnable() { public void run() { captureStandby(); } }, 600);
+                            // 保底：即使同步请求卡住，4 秒内也必须出图（绝不留上一晚的过期图）
+                            ui.postDelayed(captureRun, 4000);
+                            // 入睡瞬间先强制同步最新云端数据，完成渲染后再截图
+                            if (sync != null) {
+                                sync.syncOnce(new Runnable() {
+                                    public void run() {
+                                        ui.removeCallbacks(captureRun);
+                                        ui.postDelayed(captureRun, 600); // 等WebView渲染完
+                                    }
+                                });
+                            } else {
+                                ui.postDelayed(captureRun, 600);
+                            }
                         } else if (Intent.ACTION_SCREEN_ON.equals(act)) {
                             web.evaluateJavascript("window.setPwr&&window.setPwr('运行中')", null);
+                            releaseSleepCaptureLocks(); // 万一截图流程被异常中断，亮屏时兜底释放
+                            // 唤醒立即拉一次云端，避免亮屏后最长 30 秒才看到新任务
+                            if (sync != null) sync.syncOnce();
                         }
                     }
                 });
@@ -223,10 +273,11 @@ public class MainActivity extends Activity {
      *  固件息屏直接把图刷到面板原生横向缓冲（不经过系统 90° 旋转），所以要先逆时针旋转 90°；
      *  固件按屏保分组+轮播索引选文件（ret01-03/ani01-03/san01-03/standby-0~7），全部写满保证任何选择都命中 */
     private void captureStandby() {
+        ui.removeCallbacks(captureRun); // 防止同步路径与保底定时器重复触发
         FileOutputStream fos = null;
         try {
             int w = web.getWidth(), h = web.getHeight();
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0 || h <= 0) { android.util.Log.w("todo-standby", "capture skip: web size " + w + "x" + h); return; }
             Bitmap src = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
             web.draw(new Canvas(src));
             android.graphics.Matrix m = new android.graphics.Matrix();
@@ -244,9 +295,12 @@ public class MainActivity extends Activity {
                 fos.close();
                 fos = null;
             }
+            android.util.Log.d("todo-standby", "capture ok " + png.length + "B -> 17 files");
         } catch (Throwable e) {
             android.util.Log.w("todo-standby", "capture failed: " + e);
             if (fos != null) try { fos.close(); } catch (Exception ignore) {}
+        } finally {
+            releaseSleepCaptureLocks(); // 截图完成立即释放，剩余休眠时间零锁零功耗
         }
     }
 
