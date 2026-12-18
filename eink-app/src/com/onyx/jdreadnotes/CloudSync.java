@@ -25,7 +25,8 @@ import javax.net.ssl.SSLSocketFactory;
 public class CloudSync {
     private static final String BASE = "https://eink-notes.app.workbuddy.host/.cloud/database/rest/notes";
     private static final String KEY = "wbpk_JTSiVwViLeQIy7z7Ctz5W9_bkMsOIQi6ZO5joWhXpWJOz0mvE51e4p8";
-    private static final long INTERVAL = 5000;
+    // 30 秒轮询：省电与同步速度的平衡。系统休眠时本线程被冻结不耗电，唤醒后继续。
+    private static final long INTERVAL = 30000;
 
     private NotesStore store;
     private Runnable onChanged;

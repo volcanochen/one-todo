@@ -9,9 +9,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.content.Intent;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.content.BroadcastReceiver;
 import android.view.inputmethod.InputMethodManager;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 
 /** 主界面：全屏 WebView 展示云端任务板，点击完成/编辑/扔垃圾桶，定时轮询 */
@@ -23,6 +30,7 @@ public class MainActivity extends Activity {
     private String htmlTemplate;
     private String tab = "todo";
     private String lastData = null;
+    private BroadcastReceiver screenReceiver;
 
     /** 公网发送页地址 */
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
@@ -35,7 +43,8 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         setContentView(web);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 不加 FLAG_KEEP_SCREEN_ON：墨水屏断电后画面保持，系统休眠时屏幕仍显示 todo 内容，
+        // 系统挂起后整机功耗极低；休眠期间轮询线程自动冻结，唤醒后自动恢复同步
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -56,6 +65,7 @@ public class MainActivity extends Activity {
         });
         sync.start();
         try { startService(new Intent(this, KeepAliveService.class)); } catch (Exception e) {}
+        registerScreenReceiver();
     }
 
     /** act://toggle/123 · act://trash/123 · act://restore/123 · act://delete/123 · act://edit/123
@@ -175,8 +185,127 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+    }
+
+    /** 息屏/亮屏广播 → 息屏瞬间把当前画面（todo+大时钟，标记"休眠中"）写成固件待机图，
+     *  固件息屏时从 /data/local/assets/images/ 读取待机图刷到墨水屏面板 */
+    private void registerScreenReceiver() {
+        screenReceiver = new BroadcastReceiver() {
+            public void onReceive(Context context, Intent i) {
+                final String act = i.getAction();
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (Intent.ACTION_SCREEN_OFF.equals(act)) {
+                            String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                                    .format(new java.util.Date());
+                            // 徽章切"休眠中"，大时钟强制跳到当前时间（平时分钟级才刷新）
+                            web.evaluateJavascript(
+                                "window.setPwr&&window.setPwr('休眠中 ' + " + jsStr(t) + ");" +
+                                "var c=document.getElementById('clk'); if(c)c.textContent=" + jsStr(t) + ";", null);
+                            // 等 JS 生效并渲染后，把 WebView 画面写成固件待机图
+                            ui.postDelayed(new Runnable() { public void run() { captureStandby(); } }, 600);
+                        } else if (Intent.ACTION_SCREEN_ON.equals(act)) {
+                            web.evaluateJavascript("window.setPwr&&window.setPwr('运行中')", null);
+                        }
+                    }
+                });
+            }
+        };
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, f);
+    }
+
+    /** 把当前 WebView 渲染内容写成 SurfaceFlinger 待机图（需要 /data/local/assets/images 可写，adb 里已 chmod 777）。
+     *  固件息屏直接把图刷到面板原生横向缓冲（不经过系统 90° 旋转），所以要先逆时针旋转 90°；
+     *  固件按屏保分组+轮播索引选文件（ret01-03/ani01-03/san01-03/standby-0~7），全部写满保证任何选择都命中 */
+    private void captureStandby() {
+        FileOutputStream fos = null;
+        try {
+            int w = web.getWidth(), h = web.getHeight();
+            if (w <= 0 || h <= 0) return;
+            Bitmap src = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            web.draw(new Canvas(src));
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.postRotate(-90); // 逆时针 90°，与固件面板原生方向对齐
+            Bitmap bmp = Bitmap.createBitmap(src, 0, 0, w, h, m, true);
+            src.recycle();
+            byte[] png = grayPngBytes(bmp);
+            bmp.recycle();
+            String[] names = {"standby-0", "standby-1", "standby-2", "standby-3", "standby-4",
+                    "standby-5", "standby-6", "standby-7",
+                    "ret01", "ret02", "ret03", "ani01", "ani02", "ani03", "san01", "san02", "san03"};
+            for (String n : names) {
+                fos = new FileOutputStream("/data/local/assets/images/" + n + ".png");
+                fos.write(png);
+                fos.close();
+                fos = null;
+            }
+        } catch (Throwable e) {
+            android.util.Log.w("todo-standby", "capture failed: " + e);
+            if (fos != null) try { fos.close(); } catch (Exception ignore) {}
+        }
+    }
+
+    /** 固件 SurfaceFlinger 的待机图解码器只认 8 位灰度 PNG（colortype 0），
+     *  Bitmap.compress 输出 RGB（colortype 2）会解码失败回退预置图，所以手写灰度 PNG 编码器 */
+    private static byte[] grayPngBytes(Bitmap bmp) throws Exception {
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int[] px = new int[w];
+        byte[] raw = new byte[h * (w + 1)];
+        int o = 0;
+        for (int y = 0; y < h; y++) {
+            bmp.getPixels(px, 0, w, 0, y, w, 1);
+            raw[o++] = 0; // 每行 filter type 0
+            for (int x = 0; x < w; x++) {
+                int p = px[x];
+                int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+                raw[o++] = (byte) ((r * 299 + g * 587 + b * 114) / 1000);
+            }
+        }
+        java.util.zip.Deflater def = new java.util.zip.Deflater(9);
+        def.setInput(raw);
+        def.finish();
+        java.io.ByteArrayOutputStream idat = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = def.deflate(buf)) > 0) idat.write(buf, 0, n);
+        def.end();
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        png.write(new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+        writeChunk(png, 0x49484452, new byte[]{ // IHDR: w,h,8bit,灰度(0),压缩0,过滤0,隔行0
+            (byte) ((w >>> 24) & 255), (byte) ((w >>> 16) & 255), (byte) ((w >>> 8) & 255), (byte) (w & 255),
+            (byte) ((h >>> 24) & 255), (byte) ((h >>> 16) & 255), (byte) ((h >>> 8) & 255), (byte) (h & 255),
+            8, 0, 0, 0, 0});
+        writeChunk(png, 0x49444154, idat.toByteArray());
+        writeChunk(png, 0x49454E44, new byte[0]);
+        return png.toByteArray();
+    }
+
+    private static void writeChunk(java.io.OutputStream out, int type, byte[] data) throws Exception {
+        out.write(new byte[]{(byte) ((data.length >>> 24) & 255), (byte) ((data.length >>> 16) & 255),
+                (byte) ((data.length >>> 8) & 255), (byte) (data.length & 255)});
+        byte[] td = new byte[4 + data.length];
+        td[0] = (byte) ((type >>> 24) & 255);
+        td[1] = (byte) ((type >>> 16) & 255);
+        td[2] = (byte) ((type >>> 8) & 255);
+        td[3] = (byte) (type & 255);
+        System.arraycopy(data, 0, td, 4, data.length);
+        out.write(td);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(td);
+        long v = crc.getValue();
+        out.write(new byte[]{(byte) ((v >>> 24) & 255), (byte) ((v >>> 16) & 255),
+                (byte) ((v >>> 8) & 255), (byte) (v & 255)});
+    }
+
+    @Override
     protected void onDestroy() {
         if (sync != null) sync.stop();
+        if (screenReceiver != null) { try { unregisterReceiver(screenReceiver); } catch (Exception e) {} }
         super.onDestroy();
     }
 

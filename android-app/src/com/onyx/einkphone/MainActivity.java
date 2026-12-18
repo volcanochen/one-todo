@@ -258,8 +258,9 @@ public class MainActivity extends Activity {
         if (d.equals(lastData)) return;
         web.evaluateJavascript("(function(){var e=document.getElementById('edit');if(e&&e.style.display!=='none')return 'E';var i=document.getElementById('inp');return (i&&i.value)?i.value:'';})", new ValueCallback<String>() {
             public void onReceiveValue(String v) {
-                // evaluateJavascript 返回 JSON 编码：编辑中 "E"、空串 ""、输入中 "\"xxx\""
-                boolean busy = v != null && (v.startsWith("\"E\"") || v.length() > 2);
+                // evaluateJavascript 返回 JSON 编码：编辑中 "E"、空串 ""、输入中 "\"xxx\""、页面未加载 "null"
+                // "null" 说明页面还没渲染出来（或没有输入框），绝不能当成"输入中"，否则首帧永远画不出来（白屏）
+                boolean busy = v != null && !"null".equals(v) && v.length() > 2;
                 if (busy) { lastData = d; return; } // 正在输入/编辑：本轮不刷新，等下轮
                 lastData = d;
                 doRender();
