@@ -5,40 +5,57 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{height:100%;background:transparent;overflow:hidden;user-select:none}
-#strip{position:absolute;right:0;top:0;bottom:0;width:100%;border-radius:14px 0 0 14px;background:rgba(31,41,55,.88);color:#fff;display:flex;align-items:center;justify-content:center;transition:background .15s;cursor:grab}
+#strip{position:absolute;inset:0;background:rgba(31,41,55,.88);color:#fff;display:flex;align-items:center;justify-content:center;transition:background .15s;cursor:grab}
+body.edge #strip{border-radius:14px 0 0 14px}
+body.top #strip{border-radius:14px}
 #strip.hot{background:rgba(10,125,60,.95)}
 #strip.ok{background:rgba(10,125,60,.97)}
 #strip.err{background:rgba(179,38,30,.95)}
-#msg{font-size:12.5px;line-height:19px;text-align:center;text-wrap:wrap;padding:0 6px}
+#msg{font-size:12.5px;line-height:19px;text-align:center;text-wrap:wrap;padding:0 8px}
+body.top #msg{font-size:13px}
 </style>
 </head>
 <body>
-<div id="strip"><div id="msg">拖选中文本到此<br>发到 one-todo</div></div>
+<div id="strip"><div id="msg"></div></div>
 <script>
+const TOP = new URLSearchParams(location.search).get('mode') === 'top';
+document.body.className = TOP ? 'top' : 'edge';
 const strip=document.getElementById('strip'), msg=document.getElementById('msg');
-const IDLE='拖选中文本到此<br>发到 one-todo', HOT='松手 ✓<br>发送到 one-todo';
-let depth=0, tm=null;
+const IDLE = TOP ? '拖选文本到此<br>发到 one-todo' : '拖选中文本到此<br>发到 one-todo';
+const HOT  = '松手 ✓<br>发送到 one-todo';
+let depth=0, tm=null, aliveTm=0;
 
-function reset(){ msg.innerHTML=IDLE; strip.className=''; window.oneTodo.resizeStrip(74); }
+function reset(){ msg.innerHTML=IDLE; strip.className=''; window.oneTodo.resizeStrip('idle'); }
 function flash(cls,text){
   msg.textContent=text; strip.className=cls;
-  tm=setTimeout(reset,1300);
+  tm=setTimeout(function(){ reset(); window.oneTodo.out(); },1300);
 }
+function heartbeat(){ const now=Date.now(); if(now-aliveTm>300){ aliveTm=now; window.oneTodo.alive(); } }
+
+/* 主进程弹出投放条时重置状态 */
+window.oneTodo.onStripShow(function(){ depth=0; clearTimeout(tm); msg.innerHTML=IDLE; strip.className=''; });
+
 document.addEventListener('dragenter',function(e){
   e.preventDefault(); depth++;
   const dt=e.dataTransfer; if(!dt)return;
   const ok=Array.prototype.includes.call(dt.types,'text/plain')||Array.prototype.includes.call(dt.types,'Files');
-  if(ok){ strip.className='hot'; msg.innerHTML=HOT; window.oneTodo.resizeStrip(240); e.dataTransfer.dropEffect='copy'; }
+  if(ok){ strip.className='hot'; msg.innerHTML=HOT; window.oneTodo.resizeStrip('hot'); e.dataTransfer.dropEffect='copy'; heartbeat(); }
   else { e.dataTransfer.dropEffect='none'; }
 });
-document.addEventListener('dragover',function(e){ e.preventDefault(); const dt=e.dataTransfer; if(dt){ dt.dropEffect=(Array.prototype.includes.call(dt.types,'text/plain')||Array.prototype.includes.call(dt.types,'Files'))?'copy':'none'; } });
-document.addEventListener('dragleave',function(e){ e.preventDefault(); if(--depth<=0){ depth=0; if(!strip.className.includes('ok')&&!strip.className.includes('err')) reset(); } });
+document.addEventListener('dragover',function(e){
+  e.preventDefault(); heartbeat();
+  const dt=e.dataTransfer; if(dt){ dt.dropEffect=(Array.prototype.includes.call(dt.types,'text/plain')||Array.prototype.includes.call(dt.types,'Files'))?'copy':'none'; }
+});
+document.addEventListener('dragleave',function(e){
+  e.preventDefault();
+  if(--depth<=0){ depth=0; if(!strip.className.includes('ok')&&!strip.className.includes('err')){ reset(); window.oneTodo.out(); } }
+});
 document.addEventListener('drop',function(e){
   e.preventDefault(); depth=0;
   const dt=e.dataTransfer; if(!dt)return;
   let text=dt.getData('text/plain');
   const files=dt.files;
-  const finish=(t)=>{ if(!t||!t.trim()){ reset(); return; }
+  const finish=(t)=>{ if(!t||!t.trim()){ reset(); window.oneTodo.out(); return; }
     window.oneTodo.sendNote(t.trim(),'pc-drop').then(()=>flash('ok','已发送 ✓')).catch(err=>flash('err','发送失败: '+(err.message||err)));
   };
   if((!text||!text.trim())&&files&&files.length){

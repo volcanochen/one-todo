@@ -91,12 +91,13 @@ button:disabled{opacity:.5;cursor:default}
     <div class="navitem on" data-tab="todo"><span class="ic">☰</span>待办<span class="n" id="nTodo">0</span></div>
     <div class="navitem" data-tab="done"><span class="ic">✓</span>已完成<span class="n" id="nDone">0</span></div>
     <div class="navitem" data-tab="trash"><span class="ic">🗑</span>垃圾桶<span class="n" id="nTrash">0</span></div>
-    <div class="tip">把文字 / 文件直接拖到右侧虚线框，即可发送。也可以从任意应用选中文字拖到屏幕边缘的投放条上。</div>
+    <div class="tip">把文字 / 文件直接拖到右侧虚线框，即可发送。平时屏幕边缘没有投放条，从任意应用选中文字拖向屏幕边缘时它会自动出现。</div>
     <div class="settings">
       <h2>投放条</h2>
-      <label class="setrow"><input type="checkbox" id="ckStrip">启用贴边投放条</label>
+      <label class="setrow"><input type="checkbox" id="ckStrip">启用投放条</label>
       <label class="setrow"><input type="radio" name="stripside" value="right">屏幕右缘</label>
       <label class="setrow"><input type="radio" name="stripside" value="left">屏幕左缘</label>
+      <label class="setrow"><input type="radio" name="stripside" value="top">顶部居中</label>
       <label class="setrow"><input type="checkbox" id="ckAuto">开机自动启动</label>
     </div>
   </aside>

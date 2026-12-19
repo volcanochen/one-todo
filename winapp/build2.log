@@ -1,0 +1,7 @@
+  • electron-builder  version=26.18.0 os=10.0.19045
+  • loaded configuration  file=package.json ("build" field)
+  • executing @electron/rebuild  electronVersion=38.8.6 arch=x64 buildFromSource=false workspaceRoot=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp projectDir=./ appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=38.8.6 appOutDir=dist\win-unpacked
+  • downloaded      label=electron progress=100%

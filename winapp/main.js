@@ -18,7 +18,30 @@ function saveCfg() {
   try { app.setLoginItemSettings({ openAtLogin: !!cfg.autostart }); } catch (e) {}
 }
 
-let win = null, strip = null, tray = null, quitting = false;
+let win = null, strip = null, hotspot = null, tray = null, quitting = false;
+let hideT = null;
+
+function workArea() { return screen.getPrimaryDisplay().workArea; }
+
+/* 隐形热点：贴边 10px 窄条，alpha>0 可接收拖放事件但肉眼不可见 */
+function hotspotBounds() {
+  const wa = workArea();
+  if (cfg.side === 'top') return { x: wa.x, y: wa.y, width: wa.width, height: 10 };
+  return { x: cfg.side === 'left' ? wa.x : wa.x + wa.width - 10, y: wa.y, width: 10, height: wa.height };
+}
+
+/* 投放条几何：state = 'idle' | 'hot' */
+function stripBounds(state) {
+  const wa = workArea();
+  const hot = state === 'hot';
+  if (cfg.side === 'top') {
+    const w = hot ? 380 : 340, h = hot ? 170 : 78;
+    return { x: Math.round(wa.x + (wa.width - w) / 2), y: wa.y + 4, width: w, height: h };
+  }
+  const w = hot ? 240 : 74, h = 250;
+  const x = cfg.side === 'left' ? wa.x + 2 : wa.x + wa.width - w - 2;
+  return { x: Math.round(x), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h };
+}
 
 function createMain() {
   win = new BrowserWindow({
@@ -32,31 +55,46 @@ function createMain() {
   win.on('page-title-updated', (e) => e.preventDefault());
 }
 
-function placeStrip() {
-  if (!strip) return;
-  const wa = screen.getPrimaryDisplay().workArea;
-  const b = strip.getBounds();
-  const x = cfg.side === 'left' ? wa.x + 2 : wa.x + wa.width - b.width - 2;
-  strip.setPosition(Math.round(x), Math.round(wa.y + wa.height - b.height - 8));
+function destroyStrip() { if (strip) { strip.destroy(); strip = null; } }
+function destroyHotspot() { if (hotspot) { hotspot.destroy(); hotspot = null; } }
+
+function createDropUI() {
+  destroyStrip(); destroyHotspot();
+  clearTimeout(hideT);
+  if (!cfg.strip) return;
+  /* 热点常驻（不可见），投放条默认隐藏 */
+  hotspot = new BrowserWindow(Object.assign({}, hotspotBounds(), {
+    frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+    resizable: false, hasShadow: false, focusable: false,
+    webPreferences: { preload: path.join(__dirname, 'hotspot-preload.js') }
+  }));
+  hotspot.setAlwaysOnTop(true, 'screen-saver');
+  hotspot.webContents.on('console-message', (e, l, m) => console.log('[hotspot]', m));
+  hotspot.loadFile(path.join(__dirname, 'renderer', 'hotspot.html'));
+
+  strip = new BrowserWindow(Object.assign({}, stripBounds(false), {
+    frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+    resizable: false, hasShadow: false, show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') }
+  }));
+  strip.setAlwaysOnTop(true, 'screen-saver');
+  strip.webContents.on('console-message', (e, l, m) => console.log('[strip]', m));
+  strip.loadFile(path.join(__dirname, 'renderer', 'strip.html'),
+    { search: 'mode=' + (cfg.side === 'top' ? 'top' : 'edge') });
 }
 
-function destroyStrip() { if (strip) { strip.destroy(); strip = null; } }
+function armHide(ms) {
+  clearTimeout(hideT);
+  hideT = setTimeout(() => { if (strip && strip.isVisible()) strip.hide(); }, ms);
+}
 
-function createStrip() {
-  destroyStrip();
-  if (!cfg.strip) return;
-  strip = new BrowserWindow({
-    width: 74, height: 250, frame: false, transparent: true,
-    alwaysOnTop: true, skipTaskbar: true, resizable: false, hasShadow: false,
-    show: false, webPreferences: { preload: path.join(__dirname, 'preload.js') }
-  });
-  strip.setAlwaysOnTop(true, 'screen-saver');
-  strip.webContents.on('did-fail-load', (e, ec, ed, url) => console.log('[strip] fail-load', ec, ed, url));
-  strip.webContents.on('did-finish-load', () => console.log('[strip] loaded'));
-  strip.webContents.on('console-message', (e, l, m) => console.log('[strip]', m));
-  strip.on('ready-to-show', () => { placeStrip(); strip.showInactive(); console.log('[strip] shown at', JSON.stringify(strip.getBounds())); });
-  strip.loadFile(path.join(__dirname, 'renderer', 'strip.html'));
-  screen.on('display-metrics-changed', placeStrip);
+function showStrip() {
+  if (!strip) return;
+  clearTimeout(hideT);
+  strip.setBounds(stripBounds(false));
+  if (!strip.isVisible()) strip.showInactive();
+  strip.webContents.send('strip-show');
+  armHide(8000); /* 没有交互 8 秒后自动收回 */
 }
 
 function createTray() {
@@ -75,7 +113,7 @@ function createTray() {
 function setCfg(patch) {
   cfg = Object.assign({}, cfg, patch);
   saveCfg();
-  if (patch.strip !== undefined || patch.side !== undefined) createStrip();
+  if (patch.strip !== undefined || patch.side !== undefined) createDropUI();
   return cfg;
 }
 
@@ -99,12 +137,12 @@ ipcMain.handle('send-note', async (e, arg) => {
   if (win) win.webContents.send('note-dropped', { ok: true, text: body.text, from: e.sender === (strip && strip.webContents) ? 'strip' : 'main' });
   return true;
 });
-ipcMain.on('strip-resize', (e, w) => {
+ipcMain.on('hotspot-dragenter', () => showStrip());
+ipcMain.on('strip-alive', () => armHide(8000));
+ipcMain.on('strip-out', () => armHide(250));
+ipcMain.on('strip-resize', (e, state) => {
   if (!strip || strip.webContents !== e.sender) return;
-  const b = strip.getBounds();
-  const wa = screen.getPrimaryDisplay().workArea;
-  const x = cfg.side === 'left' ? wa.x + 2 : wa.x + wa.width - w - 2;
-  strip.setBounds({ x: Math.round(x), y: b.y, width: Math.round(w), height: b.height });
+  strip.setBounds(stripBounds(state === 'hot' ? 'hot' : 'idle'));
 });
 ipcMain.on('minimize-main', () => { if (win) win.minimize(); });
 
@@ -116,8 +154,12 @@ if (!gotLock) { app.quit(); } else {
     loadCfg();
     try { app.setLoginItemSettings({ openAtLogin: !!cfg.autostart }); } catch (e) {}
     createMain();
-    createStrip();
+    createDropUI();
     createTray();
+    screen.on('display-metrics-changed', () => {
+      if (hotspot) hotspot.setBounds(hotspotBounds());
+      if (strip && strip.isVisible()) strip.setBounds(stripBounds('idle'));
+    });
   });
   app.on('before-quit', () => { quitting = true; });
   app.on('window-all-closed', () => { /* tray keeps alive */ });

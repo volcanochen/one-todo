@@ -1,0 +1,21 @@
+  • electron-builder  version=26.18.0 os=10.0.19045
+  • loaded configuration  file=package.json ("build" field)
+  • executing @electron/rebuild  electronVersion=38.8.6 arch=x64 buildFromSource=false workspaceRoot=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp projectDir=./ appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=38.8.6 appOutDir=dist\win-unpacked
+  • downloaded      label=electron progress=100%
+  • downloaded electron zip extracted successfully  output=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp\dist\win-unpacked
+  • searching for node modules  pm=npm searchDir=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp
+  • no node modules found in collection, trying next search directory  pm=npm searchDir=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp
+  • searching for node modules  pm=traversal searchDir=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp
+  • using manual traversal of node_modules to build dependency tree
+  • no node modules found in collection, trying next search directory  pm=traversal searchDir=C:\Users\volcano\WorkBuddy\2026-12-17-00-22-34\one-todo\winapp
+  • no node modules returned while searching directories  searchDirectories=[""]
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\one-todo.exe
+  • no code signing certificate configured, signing is skipped  path=dist\win-unpacked\one-todo.exe
+  • building        target=nsis file=dist\one-todo Setup 1.0.0.exe archs=x64 oneClick=false perMachine=false
+  • no code signing certificate configured, signing is skipped  path=C:\Users\volcano\AppData\Local\Temp\t-pMgRXZ\elevate-staging-1\resources\elevate.exe
+  • no code signing certificate configured, signing is skipped  path=dist\one-todo Setup 1.0.0.__uninstaller.exe
+  • no code signing certificate configured, signing is skipped  path=dist\one-todo Setup 1.0.0.exe
+  • building block map  blockMapFile=dist\one-todo Setup 1.0.0.exe.blockmap
