@@ -31,6 +31,10 @@ public class MainActivity extends Activity {
     private String tab = "todo";
     private String lastData = null;
     private BroadcastReceiver screenReceiver;
+    private BroadcastReceiver batReceiver;
+    private int batteryPct = -1;
+    /** 数据变化后置位，onPageFinished（页面真正渲染完成）时立即截图写待机图 */
+    private boolean pendingCapture = false;
     /** 仅息屏瞬间短暂持有的锁（6 秒自动超时释放）：保证"先同步→再截图"能跑完。平时休眠零锁零功耗 */
     private android.os.PowerManager.WakeLock cpuLock;
     private android.net.wifi.WifiManager.WifiLock wifiLock;
@@ -60,6 +64,18 @@ public class MainActivity extends Activity {
                 if (url != null && url.startsWith("act://")) { handleAction(url); return true; }
                 return false;
             }
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                // 页面真正渲染完成后：推电量 + 立即写待机图（数据变化 → 尽快出图，不留旧画面）
+                if (batteryPct >= 0) {
+                    web.evaluateJavascript("window.setBattery&&window.setBattery(" + batteryPct + ")", null);
+                }
+                if (pendingCapture) {
+                    pendingCapture = false;
+                    ui.removeCallbacks(captureRun);
+                    ui.postDelayed(captureRun, 250);
+                }
+            }
         });
         renderPage();
 
@@ -69,6 +85,7 @@ public class MainActivity extends Activity {
         sync.start();
         try { startService(new Intent(this, KeepAliveService.class)); } catch (Exception e) {}
         registerScreenReceiver();
+        registerBattery();
         initSleepCaptureLocks();
     }
 
@@ -101,6 +118,14 @@ public class MainActivity extends Activity {
                     InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
                     imm.showInputMethodPicker();
                 } catch (Exception e) {}
+            }});
+            return;
+        }
+        if ("reader".equals(action)) {
+            // 右上角「阅」按钮：回 JDRead 原来的阅读器主页
+            ui.post(new Runnable() { public void run() {
+                try { startActivity(getPackageManager().getLaunchIntentForPackage("com.onyx.jdread")); }
+                catch (Throwable e) {}
             }});
             return;
         }
@@ -157,18 +182,15 @@ public class MainActivity extends Activity {
                 .replace("/*__URL__*/", "var __URL__=" + jsStr(SEND_URL) + ";")
                 .replace("/*__TAB__*/", "var __TAB__=" + jsStr(tab) + ";");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
-        // 数据变了就预写息屏图：固件在入睡瞬间加载图片文件，若平时不预写，
-        // 息屏时来不及（同步 1-2 秒 > 固件加载）。预写后息屏瞬间永远是最新画面。
+        // 数据变了就预写息屏图：固件在入睡瞬间加载图片文件。置位标记，
+        // onPageFinished（页面真正渲染完）后 250ms 立即截图——既快又不截到半成品页面。
         // 仅亮屏时预写——息屏时整页重载会把徽章重置成"运行中"，反而污染息屏图
         boolean interactive = true;
         try {
             // API 19：isInteractive() 不存在，用 isScreenOn()
             interactive = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isScreenOn();
         } catch (Throwable e) {}
-        if (interactive) {
-            ui.removeCallbacks(captureRun);
-            ui.postDelayed(captureRun, 900);
-        }
+        if (interactive) pendingCapture = true;
     }
 
     private String jsStr(String s) {
@@ -233,6 +255,21 @@ public class MainActivity extends Activity {
         try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Throwable e) {}
     }
 
+    /** 电量广播（sticky，注册即收到一次）：变化时推给页面右上角徽章 */
+    private void registerBattery() {
+        batReceiver = new BroadcastReceiver() {
+            public void onReceive(Context context, Intent i) {
+                int lv = i.getIntExtra("level", -1), sc = i.getIntExtra("scale", -1);
+                if (lv >= 0 && sc > 0) {
+                    batteryPct = lv * 100 / sc;
+                    final String js = "window.setBattery&&window.setBattery(" + batteryPct + ")";
+                    ui.post(new Runnable() { public void run() { web.evaluateJavascript(js, null); } });
+                }
+            }
+        };
+        registerReceiver(batReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    }
+
     /** 息屏/亮屏广播 → 息屏瞬间把当前画面（todo+大时钟，标记"休眠中"）写成固件待机图，
      *  固件息屏时从 /data/local/assets/images/ 读取待机图刷到墨水屏面板。
      *  时序保证息屏画面不过期：入睡 → 立即强制拉一次云端 → 渲染完成后再截图；
@@ -248,25 +285,20 @@ public class MainActivity extends Activity {
                             holdSleepCaptureLocks();
                             String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                                     .format(new java.util.Date());
-                            // 徽章切"休眠中"，大时钟强制跳到当前时间（平时分钟级才刷新）
-                            web.evaluateJavascript(
-                                "window.setPwr&&window.setPwr('休眠中 ' + " + jsStr(t) + ");" +
-                                "var c=document.getElementById('clk'); if(c)c.textContent=" + jsStr(t) + ";", null);
+                            // 徽章切"休眠中"并写入 localStorage（重载后不丢），大时钟跳到当前时间
+                            web.evaluateJavascript("window.setPwr&&window.setPwr('sleep'," + jsStr(t) + ")", null);
                             // 立刻保存（600ms，不等同步）：固件在入睡瞬间就加载息屏图，必须抢在它前面；
                             // 平时数据变化时已预写过最新画面，这里只需补上"休眠中"徽章
                             ui.removeCallbacks(captureRun);
                             ui.postDelayed(captureRun, 600);
-                            // 同步完成后若数据有变再补一次截图（供下次息屏用）
+                            // 同步完成后若数据有变化，重渲染完成再补一次截图（供下次息屏用）
                             if (sync != null) {
                                 sync.syncOnce(new Runnable() {
-                                    public void run() {
-                                        ui.removeCallbacks(captureRun);
-                                        ui.postDelayed(captureRun, 600);
-                                    }
+                                    public void run() { pendingCapture = true; }
                                 });
                             }
                         } else if (Intent.ACTION_SCREEN_ON.equals(act)) {
-                            web.evaluateJavascript("window.setPwr&&window.setPwr('运行中')", null);
+                            web.evaluateJavascript("window.setPwr&&window.setPwr('run')", null);
                             releaseSleepCaptureLocks(); // 万一截图流程被异常中断，亮屏时兜底释放
                             // 唤醒立即拉一次云端，避免亮屏后最长 30 秒才看到新任务
                             if (sync != null) sync.syncOnce();
@@ -387,6 +419,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (sync != null) sync.stop();
         if (screenReceiver != null) { try { unregisterReceiver(screenReceiver); } catch (Exception e) {} }
+        if (batReceiver != null) { try { unregisterReceiver(batReceiver); } catch (Exception e) {} }
         super.onDestroy();
     }
 
