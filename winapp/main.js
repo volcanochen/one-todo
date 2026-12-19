@@ -18,27 +18,23 @@ function saveCfg() {
   try { app.setLoginItemSettings({ openAtLogin: !!cfg.autostart }); } catch (e) {}
 }
 
-let win = null, strip = null, hotspot = null, tray = null, quitting = false;
-let hideT = null;
+let win = null, strip = null, tray = null, quitting = false;
+let narrowT = null;
 
 function workArea() { return screen.getPrimaryDisplay().workArea; }
 
-/* 隐形热点：贴边 10px 窄条，alpha>0 可接收拖放事件但肉眼不可见 */
-function hotspotBounds() {
-  const wa = workArea();
-  if (cfg.side === 'top') return { x: wa.x, y: wa.y, width: wa.width, height: 10 };
-  return { x: cfg.side === 'left' ? wa.x : wa.x + wa.width - 10, y: wa.y, width: 10, height: wa.height };
-}
-
-/* 投放条几何：state = 'idle' | 'hot' */
+/* 投放条三态几何：narrow=6px 细线感应态 / idle=展开提示 / hot=拖拽悬停高亮
+   常驻可见细线是刻意的：Windows 对透明窗口的拖放命中要求像素实际可见，
+   隐形热区（低 alpha/纯黑）拖放会穿透，常驻可见方案才可靠（旧版实测可命中） */
 function stripBounds(state) {
   const wa = workArea();
-  const hot = state === 'hot';
   if (cfg.side === 'top') {
-    const w = hot ? 380 : 340, h = hot ? 170 : 78;
-    return { x: Math.round(wa.x + (wa.width - w) / 2), y: wa.y + 4, width: w, height: h };
+    const w = 340;
+    const h = state === 'hot' ? 170 : (state === 'narrow' ? 6 : 78);
+    return { x: Math.round(wa.x + (wa.width - w) / 2), y: wa.y + (state === 'narrow' ? 2 : 4), width: w, height: h };
   }
-  const w = hot ? 240 : 74, h = 250;
+  const h = 250;
+  const w = state === 'hot' ? 240 : (state === 'narrow' ? 6 : 74);
   const x = cfg.side === 'left' ? wa.x + 2 : wa.x + wa.width - w - 2;
   return { x: Math.round(x), y: Math.round(wa.y + (wa.height - h) / 2), width: w, height: h };
 }
@@ -56,25 +52,14 @@ function createMain() {
 }
 
 function destroyStrip() { if (strip) { strip.destroy(); strip = null; } }
-function destroyHotspot() { if (hotspot) { hotspot.destroy(); hotspot = null; } }
 
 function createDropUI() {
-  destroyStrip(); destroyHotspot();
-  clearTimeout(hideT);
+  destroyStrip();
+  clearTimeout(narrowT);
   if (!cfg.strip) return;
-  /* 热点常驻（不可见），投放条默认隐藏 */
-  hotspot = new BrowserWindow(Object.assign({}, hotspotBounds(), {
+  strip = new BrowserWindow(Object.assign({}, stripBounds('narrow'), {
     frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
-    resizable: false, hasShadow: false, focusable: false,
-    webPreferences: { preload: path.join(__dirname, 'hotspot-preload.js') }
-  }));
-  hotspot.setAlwaysOnTop(true, 'screen-saver');
-  hotspot.webContents.on('console-message', (e, l, m) => console.log('[hotspot]', m));
-  hotspot.loadFile(path.join(__dirname, 'renderer', 'hotspot.html'));
-
-  strip = new BrowserWindow(Object.assign({}, stripBounds(false), {
-    frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
-    resizable: false, hasShadow: false, show: false,
+    resizable: false, hasShadow: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   }));
   strip.setAlwaysOnTop(true, 'screen-saver');
@@ -83,18 +68,17 @@ function createDropUI() {
     { search: 'mode=' + (cfg.side === 'top' ? 'top' : 'edge') });
 }
 
-function armHide(ms) {
-  clearTimeout(hideT);
-  hideT = setTimeout(() => { if (strip && strip.isVisible()) strip.hide(); }, ms);
-}
-
-function showStrip() {
+/* 展开/收回投放条 */
+function setStripState(state) {
   if (!strip) return;
-  clearTimeout(hideT);
-  strip.setBounds(stripBounds(false));
+  clearTimeout(narrowT);
+  strip.setBounds(stripBounds(state));
   if (!strip.isVisible()) strip.showInactive();
-  strip.webContents.send('strip-show');
-  armHide(8000); /* 没有交互 8 秒后自动收回 */
+  strip.webContents.send('strip-state', state);
+  if (state !== 'narrow') {
+    /* 无交互 8 秒后收回细线 */
+    narrowT = setTimeout(() => setStripState('narrow'), 8000);
+  }
 }
 
 function createTray() {
@@ -137,12 +121,14 @@ ipcMain.handle('send-note', async (e, arg) => {
   if (win) win.webContents.send('note-dropped', { ok: true, text: body.text, from: e.sender === (strip && strip.webContents) ? 'strip' : 'main' });
   return true;
 });
-ipcMain.on('hotspot-dragenter', () => showStrip());
-ipcMain.on('strip-alive', () => armHide(8000));
-ipcMain.on('strip-out', () => armHide(250));
 ipcMain.on('strip-resize', (e, state) => {
   if (!strip || strip.webContents !== e.sender) return;
-  strip.setBounds(stripBounds(state === 'hot' ? 'hot' : 'idle'));
+  setStripState(state === 'hot' ? 'hot' : (state === 'idle' ? 'idle' : 'narrow'));
+});
+ipcMain.on('strip-alive', () => {
+  if (!strip) return;
+  clearTimeout(narrowT);
+  narrowT = setTimeout(() => setStripState('narrow'), 8000);
 });
 ipcMain.on('minimize-main', () => { if (win) win.minimize(); });
 
@@ -157,8 +143,7 @@ if (!gotLock) { app.quit(); } else {
     createDropUI();
     createTray();
     screen.on('display-metrics-changed', () => {
-      if (hotspot) hotspot.setBounds(hotspotBounds());
-      if (strip && strip.isVisible()) strip.setBounds(stripBounds('idle'));
+      if (strip && strip.isVisible()) strip.setBounds(stripBounds('narrow'));
     });
   });
   app.on('before-quit', () => { quitting = true; });
