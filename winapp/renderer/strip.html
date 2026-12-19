@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:transparent;overflow:hidden;user-select:none}
+#strip{position:absolute;right:0;top:0;bottom:0;width:100%;border-radius:14px 0 0 14px;background:rgba(31,41,55,.88);color:#fff;display:flex;align-items:center;justify-content:center;transition:background .15s;cursor:grab}
+#strip.hot{background:rgba(10,125,60,.95)}
+#strip.ok{background:rgba(10,125,60,.97)}
+#strip.err{background:rgba(179,38,30,.95)}
+#msg{font-size:12.5px;line-height:19px;text-align:center;text-wrap:wrap;padding:0 6px}
+</style>
+</head>
+<body>
+<div id="strip"><div id="msg">拖选中文本到此<br>发到 one-todo</div></div>
+<script>
+const strip=document.getElementById('strip'), msg=document.getElementById('msg');
+const IDLE='拖选中文本到此<br>发到 one-todo', HOT='松手 ✓<br>发送到 one-todo';
+let depth=0, tm=null;
+
+function reset(){ msg.innerHTML=IDLE; strip.className=''; window.oneTodo.resizeStrip(74); }
+function flash(cls,text){
+  msg.textContent=text; strip.className=cls;
+  tm=setTimeout(reset,1300);
+}
+document.addEventListener('dragenter',function(e){
+  e.preventDefault(); depth++;
+  const dt=e.dataTransfer; if(!dt)return;
+  const ok=Array.prototype.includes.call(dt.types,'text/plain')||Array.prototype.includes.call(dt.types,'Files');
+  if(ok){ strip.className='hot'; msg.innerHTML=HOT; window.oneTodo.resizeStrip(240); e.dataTransfer.dropEffect='copy'; }
+  else { e.dataTransfer.dropEffect='none'; }
+});
+document.addEventListener('dragover',function(e){ e.preventDefault(); const dt=e.dataTransfer; if(dt){ dt.dropEffect=(Array.prototype.includes.call(dt.types,'text/plain')||Array.prototype.includes.call(dt.types,'Files'))?'copy':'none'; } });
+document.addEventListener('dragleave',function(e){ e.preventDefault(); if(--depth<=0){ depth=0; if(!strip.className.includes('ok')&&!strip.className.includes('err')) reset(); } });
+document.addEventListener('drop',function(e){
+  e.preventDefault(); depth=0;
+  const dt=e.dataTransfer; if(!dt)return;
+  let text=dt.getData('text/plain');
+  const files=dt.files;
+  const finish=(t)=>{ if(!t||!t.trim()){ reset(); return; }
+    window.oneTodo.sendNote(t.trim(),'pc-drop').then(()=>flash('ok','已发送 ✓')).catch(err=>flash('err','发送失败: '+(err.message||err)));
+  };
+  if((!text||!text.trim())&&files&&files.length){
+    const f=files[0];
+    if(f.size<1024*1024){
+      const rd=new FileReader();
+      rd.onload=()=>finish('【'+f.name+'】\n'+rd.result);
+      rd.onerror=()=>finish('【文件】'+f.name);
+      rd.readAsText(f,'UTF-8');
+      return;
+    }
+    finish('【文件过大】'+f.name);
+    return;
+  }
+  finish(text);
+});
+</script>
+</body>
+</html>
