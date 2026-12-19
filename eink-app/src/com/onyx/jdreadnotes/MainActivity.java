@@ -338,7 +338,7 @@ public class MainActivity extends Activity {
         refreshDevices();
     }
 
-    /** 拉 HA 全部可控实体 → 离线的排最后 → JSON 回推给页面渲染 */
+    /** 拉 HA 实体 → 按房间（HA 区域）分组（在线在前、离线在后）→ 房间数组回推给页面分页渲染 */
     private void refreshDevices() {
         new Thread(new Runnable() { public void run() {
             try {
@@ -351,21 +351,53 @@ public class MainActivity extends Activity {
                         return 0; // 其余保持 HA 原序
                     }
                 });
-                org.json.JSONArray arr = new org.json.JSONArray();
+                // 房间归属：优先 HA 区域注册表，失败则按名称关键词猜，猜不出进"其他"
+                java.util.HashMap<String, String> roomOf = null;
+                try { roomOf = haClient.fetchRoomMap(); } catch (Throwable ignore) {}
+                java.util.LinkedHashMap<String, java.util.List<HaEntity>> rooms =
+                        new java.util.LinkedHashMap<String, java.util.List<HaEntity>>();
+                java.util.List<HaEntity> other = new java.util.ArrayList<HaEntity>();
                 for (HaEntity e : list) {
-                    org.json.JSONObject o = new org.json.JSONObject();
-                    o.put("id", e.id);
-                    o.put("name", e.name);
-                    o.put("label", e.stateLabel());
-                    o.put("on", e.isOn());
-                    o.put("na", e.isUnavailable());
-                    arr.put(o);
+                    String r = (roomOf != null) ? roomOf.get(e.id) : null;
+                    if (r == null || r.length() == 0) r = roomFromName(e.name);
+                    if (r.length() == 0) { other.add(e); continue; }
+                    java.util.List<HaEntity> l = rooms.get(r);
+                    if (l == null) { l = new java.util.ArrayList<HaEntity>(); rooms.put(r, l); }
+                    l.add(e);
                 }
-                pushDevicesJs("window.setDevices&&window.setDevices(" + jsStr(arr.toString()) + ")");
+                if (!other.isEmpty()) rooms.put("其他", other);
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (java.util.Map.Entry<String, java.util.List<HaEntity>> en : rooms.entrySet()) {
+                    org.json.JSONObject pg = new org.json.JSONObject();
+                    pg.put("name", en.getKey());
+                    org.json.JSONArray ds = new org.json.JSONArray();
+                    for (HaEntity e : en.getValue()) {
+                        org.json.JSONObject o = new org.json.JSONObject();
+                        o.put("id", e.id);
+                        o.put("name", e.name);
+                        o.put("label", e.stateLabel());
+                        o.put("on", e.isOn());
+                        o.put("na", e.isUnavailable());
+                        ds.put(o);
+                    }
+                    pg.put("devs", ds);
+                    arr.put(pg);
+                }
+                pushDevicesJs("window.setRooms&&window.setRooms(" + jsStr(arr.toString()) + ")");
             } catch (Throwable e) {
                 pushDevicesJs("window.devError&&window.devError(" + jsStr(String.valueOf(e.getMessage())) + ")");
             }
         }}, "ha-fetch").start();
+    }
+
+    /** 名称猜房间（HA 未配置区域时的兜底） */
+    private static String roomFromName(String n) {
+        if (n == null) return "";
+        String[] ks = {"客厅", "次卧", "主卧", "卧室", "电脑房", "书房", "厨房", "卫生间",
+                "阳台", "餐厅", "玄关", "走廊", "儿童房", "客房"};
+        for (String k : ks) if (n.contains(k)) return k;
+        if (n.contains("电脑")) return "电脑房";
+        return "";
     }
 
     private void pushDevicesJs(final String js) {

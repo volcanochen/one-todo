@@ -37,6 +37,8 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 /* 底部桌面时钟：分钟级刷新（墨水屏每秒刷新会闪+耗电）。点击切换显示方案：
    m0 大时钟居中 / m1 时间日期并排 / m2 单行紧凑。休眠时停走可判断状态 */
 .bigclock{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:3px solid #000;text-align:center;padding:8px 0 16px;z-index:10}
+/* 智能设备入口：时钟右侧大按钮，墨水屏好点 */
+.bigclock .devbtn{position:absolute;right:22px;top:50%;transform:translateY(-50%);font-size:30px;font-weight:900;border:4px solid #000;padding:14px 26px;text-decoration:none;color:#000;background:#fff;line-height:1.1}
 .bigclock .tm{font-size:88px;font-weight:900;line-height:1.02;letter-spacing:3px}
 .bigclock .dt{font-size:16px;font-weight:700;margin-top:2px}
 .bigclock.m1{display:flex;align-items:baseline;justify-content:center;gap:16px;padding:22px 0 26px}
@@ -62,7 +64,6 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
     <div class="hstat">
       <span class="pwr" id="pwr">运行中</span>
       <span class="bat" id="bat">--</span>
-      <a class="rbtn" id="devbtn" href="act://devices">设</a>
       <a class="rbtn" id="rb" href="act://reader">阅</a>
     </div>
   </div>
@@ -78,6 +79,7 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 <div class="bigclock" id="bigbox">
   <div class="tm" id="bigclk">--:--</div>
   <div class="dt" id="bigdate"></div>
+  <a class="devbtn" href="act://devices">设备</a>
 </div>
 
 <div id="edit">

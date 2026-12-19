@@ -6,21 +6,27 @@
 <title>智能设备</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif}
-.wrap{padding:10px 14px 40px}
-.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000;padding-bottom:8px;margin-bottom:8px}
-.title{font-size:30px;font-weight:700;letter-spacing:2px}
+html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;height:100%;overflow:hidden} /* 禁滚动：墨水屏翻页靠点击 */
+.wrap{height:100%;display:flex;flex-direction:column;padding:10px 14px 12px}
+.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000;padding-bottom:8px;flex:none}
+.title{font-size:28px;font-weight:700;letter-spacing:2px}
 .hstat{display:flex;align-items:center;gap:7px}
-.hstat a{font-size:15px;font-weight:700;border:2px solid #000;padding:3px 9px;text-decoration:none;color:#000;background:#fff}
-.hint{font-size:13px;text-align:center;margin:8px 0 10px}
-.dev{border:2px solid #000;padding:12px 14px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:inherit;background:#fff}
-.dev .nm{font-size:19px;font-weight:700;flex:1;line-height:1.3;word-break:break-word}
-.dev .st{flex:0 0 auto;font-size:14px;font-weight:700;border:2px solid #000;padding:4px 10px;margin-left:10px;background:#fff;color:#000}
+.hstat a{font-size:15px;font-weight:700;border:2px solid #000;padding:4px 10px;text-decoration:none;color:#000;background:#fff}
+#list{flex:1 1 auto;overflow:hidden;font-size:0;text-align:left;position:relative}
+/* 统一尺寸卡片：固定高 54px、三列等宽，横纵对齐 */
+.dev{display:inline-block;width:33.333%;vertical-align:top;position:relative;border:2px solid #000;padding:6px 9px;height:54px;text-decoration:none;color:inherit;background:#fff}
+.dev .nm{font-size:13px;font-weight:700;line-height:1.35;word-break:break-word;display:block;padding-right:40px;max-height:36px;overflow:hidden}
+.dev .st{position:absolute;top:5px;right:5px;font-size:12px;font-weight:700;border:2px solid #000;padding:2px 6px;background:#fff;color:#000}
 .dev.on{background:#000;color:#fff}
 .dev.on .st{border-color:#fff;background:#fff;color:#000}
 .dev.na{border-style:dashed;color:#888}
 .dev.na .st{border-color:#888;color:#888}
-.err{border:2px dashed #000;padding:16px;font-size:16px;margin-top:10px;line-height:1.6}
+.err{display:inline-block;width:100%;border:2px dashed #000;padding:16px;font-size:16px;line-height:1.6}
+/* 翻页条：常驻占位（visibility 切换），按房间翻页，点击不滑动 */
+.pager{flex:none;display:flex;visibility:hidden;align-items:stretch;gap:8px;margin-top:8px}
+.pager .pgb{flex:1;text-align:center;border:3px solid #000;padding:12px 4px;font-size:18px;font-weight:900;text-decoration:none;color:#000;background:#fff}
+.pager .pgb.off{border-style:dashed;color:#aaa}
+.pager .pginfo{flex:0 0 auto;display:flex;align-items:center;font-size:18px;font-weight:900;padding:0 14px;letter-spacing:1px}
 </style>
 </head>
 <body>
@@ -29,34 +35,64 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
     <div class="title">智能设备</div>
     <div class="hstat"><a href="act://hasettings">设置</a><a href="act://back">返回</a></div>
   </div>
-  <div class="hint">点一下即控制 · 状态自动刷新</div>
   <div id="list"><div class="err">正在加载设备…</div></div>
+  <div class="pager" id="pager">
+    <a class="pgb" id="prev">‹ 上一页</a>
+    <div class="pginfo" id="pginfo"></div>
+    <a class="pgb" id="next">下一页 ›</a>
+  </div>
 </div>
 
 <script>
 /*__DEV__*/
-var DEV=[]; try{ DEV=(typeof __DEV__!=='undefined')?JSON.parse(__DEV__):[]; }catch(e){}
+var ROOMS=[], pi=0; // 房间数组（Java 按区域分组推来），pi=当前房间页
+var CARDH=56;       // 统一卡高 54 + 余量
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function card(d,label,on,na){
+  var cls='dev'+(na?' na':(on?' on':''));
+  var act=na?' href="javascript:void(0)"':(' href="act://hatoggle/'+esc(d.id)+'"');
+  return '<a class="'+cls+'"'+act+'><div class="nm">'+esc(d.name)+'</div><div class="st">'+esc(label)+'</div></a>';
+}
+function fitPerRoom(){ // 每页可容纳卡片数：可视高 / 统一卡高 × 3 列
+  var box=document.getElementById('list');
+  return Math.max(3, Math.floor(box.clientHeight/CARDH)*3);
+}
+var PAGES=[]; // 拆页后的页面数组 [{room, devs, sub, subT}]
+function buildPages(){
+  var fit=fitPerRoom();
+  PAGES=[];
+  for (var i=0;i<ROOMS.length;i++){
+    var d=ROOMS[i].devs||[];
+    var t=Math.max(1,Math.ceil(d.length/fit));
+    for (var k=0;k<t;k++) PAGES.push({room:ROOMS[i].name, devs:d.slice(k*fit,(k+1)*fit), sub:k+1, subT:t});
+  }
+  if(pi>=PAGES.length) pi=0;
+}
 function render(){
   var box=document.getElementById('list');
-  if(!DEV.length){ box.innerHTML='<div class="err">HA 里没有可控设备</div>'; return; }
-  var h='';
-  DEV.forEach(function(x){
-    var cls='dev'+(x.na?' na':(x.on?' on':''));
-    var act=x.na?' href="javascript:void(0)"':(' href="act://hatoggle/'+esc(x.id)+'"');
-    h+='<a class="'+cls+'"'+act+'><div class="nm">'+esc(x.name)+'</div><div class="st">'+esc(x.label)+'</div></a>';
-  });
-  box.innerHTML=h;
+  if(!PAGES.length){ box.innerHTML='<div class="err">正在加载设备…</div>'; pagerHide(); return; }
+  var p=PAGES[pi], h='';
+  for (var i=0;i<p.devs.length;i++) h+=card(p.devs[i], p.devs[i].label, p.devs[i].on, p.devs[i].na);
+  box.innerHTML=(p.devs.length? h : '<div class="err">该房间没有设备</div>');
+  var pager=document.getElementById('pager');
+  pager.style.visibility='visible';
+  document.getElementById('pginfo').textContent=p.room+(p.subT>1? ' '+p.sub+'/'+p.subT : '');
+  document.getElementById('prev').className='pgb'+(pi<=0?' off':'');
+  document.getElementById('next').className='pgb'+(pi>=PAGES.length-1?' off':'');
 }
-/* Java 侧拉到设备列表后回推渲染（异步，页面先出"正在加载"） */
-window.setDevices=function(json){
-  try{ DEV=JSON.parse(json); }catch(e){ DEV=[]; }
-  render();
+function pagerHide(){ document.getElementById('pager').style.visibility='hidden'; }
+document.getElementById('prev').onclick=function(){ if(pi>0){ pi--; render(); } };
+document.getElementById('next').onclick=function(){ if(pi<PAGES.length-1){ pi++; render(); } };
+/* Java 侧按房间分组后回推（异步，页面先出"正在加载"） */
+window.setRooms=function(json){
+  try{ ROOMS=JSON.parse(json); }catch(e){ ROOMS=[]; }
+  pi=0; buildPages(); render();
 };
 window.devError=function(msg){
   document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)+'<br>点右上角「设置」检查地址与令牌</div>';
+  pagerHide();
 };
-if (DEV.length) render();
+render();
 </script>
 </body>
 </html>

@@ -58,6 +58,42 @@ public class HaClient {
         }
     }
 
+    /** GET /api/config/entity_registry + area_registry → 实体 id → 房间名（HA 里配置的区域）。
+     *  失败抛异常，调用方自行回退到按名称猜房间 */
+    public java.util.HashMap<String, String> fetchRoomMap() throws Exception {
+        JSONArray ents = new JSONArray(getJson("/api/config/entity_registry"));
+        java.util.HashMap<String, String> areaOf = new java.util.HashMap<String, String>();
+        for (int i = 0; i < ents.length(); i++) {
+            JSONObject o = ents.getJSONObject(i);
+            String eid = o.optString("entity_id", ""), a = o.optString("area_id", "");
+            if (eid.length() > 0 && a.length() > 0) areaOf.put(eid, a);
+        }
+        JSONArray areas = new JSONArray(getJson("/api/config/area_registry"));
+        java.util.HashMap<String, String> nameOf = new java.util.HashMap<String, String>();
+        for (int i = 0; i < areas.length(); i++) {
+            JSONObject o = areas.getJSONObject(i);
+            nameOf.put(o.optString("area_id", ""), o.optString("name", ""));
+        }
+        java.util.HashMap<String, String> out = new java.util.HashMap<String, String>();
+        for (java.util.Map.Entry<String, String> en : areaOf.entrySet()) {
+            String n = nameOf.get(en.getValue());
+            if (n != null && n.length() > 0) out.put(en.getKey(), n);
+        }
+        return out;
+    }
+
+    /** GET 任意路径返回 JSON 文本 */
+    private String getJson(String path) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = open(baseUrl + path, "GET");
+            check(conn);
+            return readAll(conn.getInputStream());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     /** POST /api/services/&lt;domain&gt;/&lt;service&gt; —— 点击设备时调用。 */
     public void callService(HaEntity e) throws Exception {
         HttpURLConnection conn = null;
