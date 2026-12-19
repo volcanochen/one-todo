@@ -20,7 +20,11 @@
       "main.js",
       "preload.js",
       "icon.png",
-      "renderer/**"
+      "renderer/**",
+      "node_modules/koffi/**"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**"
     ],
     "win": {
       "target": [
@@ -38,5 +42,8 @@
   "devDependencies": {
     "electron": "^38.8.6",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
   }
 }

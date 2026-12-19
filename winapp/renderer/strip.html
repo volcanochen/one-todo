@@ -30,33 +30,26 @@ const HOT  = '松手 ✓<br>发送到 one-todo';
 let depth=0, tm=null, aliveTm=0, dragging=false;
 
 function reset(){ msg.innerHTML=IDLE; strip.className=''; window.oneTodo.resizeStrip('idle'); }
-function goNarrow(){ msg.innerHTML=IDLE; strip.className=''; window.oneTodo.resizeStrip('narrow'); }
+/* 纯本地重置：不向主进程请求收回（窗口生命周期由全局拖动检测管理，
+   拖拽中途隐藏窗口再重弹会打断 OLE 拖拽循环） */
+function goNarrow(){ msg.innerHTML=IDLE; strip.className=''; }
 function flash(cls,text){
   msg.textContent=text; strip.className=cls;
   tm=setTimeout(function(){ goNarrow(); },1300);
 }
 function heartbeat(){ const now=Date.now(); if(now-aliveTm>300){ aliveTm=now; window.oneTodo.alive(); } }
 
-/* 主进程状态同步（超时收回细线/重建窗口） */
+/* 主进程状态同步（hot 状态要保持高亮，只有 idle/narrow 才重置） */
 window.oneTodo.onStripState(function(state){
   depth=0; dragging=false; clearTimeout(tm);
-  msg.innerHTML=IDLE; strip.className='';
-});
-
-/* 鼠标靠近细线 → 展开提示（非拖拽时）；移开 → 收回 */
-document.addEventListener('mouseenter',function(){
-  if(!dragging && !depth && !strip.className){
-    msg.innerHTML=IDLE;
-    window.oneTodo.resizeStrip('idle');
-  }
-});
-document.addEventListener('mouseleave',function(){
-  if(!dragging && !depth && !strip.className) window.oneTodo.resizeStrip('narrow');
+  if(state==='hot'){ strip.className='hot'; msg.innerHTML=HOT; }
+  else { msg.innerHTML=IDLE; strip.className=''; }
 });
 
 document.addEventListener('dragenter',function(e){
   e.preventDefault(); depth++;
   const dt=e.dataTransfer; if(!dt)return;
+  console.log('dragenter types=' + dt.types.join(','));
   const ok=Array.prototype.includes.call(dt.types,'text/plain')||Array.prototype.includes.call(dt.types,'Files');
   if(ok){ dragging=true; strip.className='hot'; msg.innerHTML=HOT; window.oneTodo.resizeStrip('hot'); e.dataTransfer.dropEffect='copy'; heartbeat(); }
   else { e.dataTransfer.dropEffect='none'; }
@@ -74,6 +67,7 @@ document.addEventListener('dragleave',function(e){
 });
 document.addEventListener('drop',function(e){
   e.preventDefault(); depth=0; dragging=false;
+  console.log('drop received');
   const dt=e.dataTransfer; if(!dt)return;
   let text=dt.getData('text/plain');
   const files=dt.files;
