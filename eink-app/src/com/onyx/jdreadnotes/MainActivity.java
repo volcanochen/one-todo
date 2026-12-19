@@ -157,6 +157,18 @@ public class MainActivity extends Activity {
                 .replace("/*__URL__*/", "var __URL__=" + jsStr(SEND_URL) + ";")
                 .replace("/*__TAB__*/", "var __TAB__=" + jsStr(tab) + ";");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
+        // 数据变了就预写息屏图：固件在入睡瞬间加载图片文件，若平时不预写，
+        // 息屏时来不及（同步 1-2 秒 > 固件加载）。预写后息屏瞬间永远是最新画面。
+        // 仅亮屏时预写——息屏时整页重载会把徽章重置成"运行中"，反而污染息屏图
+        boolean interactive = true;
+        try {
+            // API 19：isInteractive() 不存在，用 isScreenOn()
+            interactive = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isScreenOn();
+        } catch (Throwable e) {}
+        if (interactive) {
+            ui.removeCallbacks(captureRun);
+            ui.postDelayed(captureRun, 900);
+        }
     }
 
     private String jsStr(String s) {
@@ -240,18 +252,18 @@ public class MainActivity extends Activity {
                             web.evaluateJavascript(
                                 "window.setPwr&&window.setPwr('休眠中 ' + " + jsStr(t) + ");" +
                                 "var c=document.getElementById('clk'); if(c)c.textContent=" + jsStr(t) + ";", null);
-                            // 保底：即使同步请求卡住，4 秒内也必须出图（绝不留上一晚的过期图）
-                            ui.postDelayed(captureRun, 4000);
-                            // 入睡瞬间先强制同步最新云端数据，完成渲染后再截图
+                            // 立刻保存（600ms，不等同步）：固件在入睡瞬间就加载息屏图，必须抢在它前面；
+                            // 平时数据变化时已预写过最新画面，这里只需补上"休眠中"徽章
+                            ui.removeCallbacks(captureRun);
+                            ui.postDelayed(captureRun, 600);
+                            // 同步完成后若数据有变再补一次截图（供下次息屏用）
                             if (sync != null) {
                                 sync.syncOnce(new Runnable() {
                                     public void run() {
                                         ui.removeCallbacks(captureRun);
-                                        ui.postDelayed(captureRun, 600); // 等WebView渲染完
+                                        ui.postDelayed(captureRun, 600);
                                     }
                                 });
-                            } else {
-                                ui.postDelayed(captureRun, 600);
                             }
                         } else if (Intent.ACTION_SCREEN_ON.equals(act)) {
                             web.evaluateJavascript("window.setPwr&&window.setPwr('运行中')", null);

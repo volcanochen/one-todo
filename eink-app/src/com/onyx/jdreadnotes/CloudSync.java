@@ -25,18 +25,21 @@ import javax.net.ssl.SSLSocketFactory;
 public class CloudSync {
     private static final String BASE = "https://eink-notes.app.workbuddy.host/.cloud/database/rest/notes";
     private static final String KEY = "wbpk_JTSiVwViLeQIy7z7Ctz5W9_bkMsOIQi6ZO5joWhXpWJOz0mvE51e4p8";
-    // 30 秒轮询：省电与同步速度的平衡。系统休眠时本线程被冻结不耗电，唤醒后继续。
-    private static final long INTERVAL = 30000;
+    // 亮屏 3 秒近实时；息屏后 30 秒（且系统挂起后线程冻结实际不跑，不耗电）
+    private static final long INTERVAL_ON = 3000;
+    private static final long INTERVAL_OFF = 30000;
 
     private NotesStore store;
     private Runnable onChanged;
     private Handler ui = new Handler(Looper.getMainLooper());
     private Thread worker;
     private volatile boolean running = false;
+    private android.os.PowerManager pm;
 
     public CloudSync(Context c, Runnable cb) {
         store = new NotesStore(c);
         onChanged = cb;
+        try { pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE); } catch (Throwable e) {}
     }
 
     public void start() {
@@ -55,7 +58,12 @@ public class CloudSync {
                     } catch (Throwable e) {
                         Log.e("CloudSync", "poll error: " + e, e);
                     }
-                    try { Thread.sleep(INTERVAL); } catch (InterruptedException e) { break; }
+                    try {
+                        // Android 4.4 (API 19) 没有 isInteractive()（API 20 才加入），用 isScreenOn()
+                        boolean on = true;
+                        try { on = pm == null || pm.isScreenOn(); } catch (Throwable e) {}
+                        Thread.sleep(on ? INTERVAL_ON : INTERVAL_OFF);
+                    } catch (InterruptedException e) { break; }
                 }
             }
         }, "cloud-sync");
