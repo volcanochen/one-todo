@@ -28,11 +28,16 @@ public class MainActivity extends Activity {
     private CloudSync sync;
     private Handler ui = new Handler(Looper.getMainLooper());
     private String htmlTemplate;
+    private String haTemplate;
     private String tab = "todo";
     private String lastData = null;
     private BroadcastReceiver screenReceiver;
     private BroadcastReceiver batReceiver;
     private int batteryPct = -1;
+    /** 智能设备页（Home Assistant）：正在显示设备页时 todo 页保持不动，息屏截图也跳过 */
+    private boolean showingDevices = false;
+    private HaClient haClient;
+    private java.util.List<HaEntity> lastDevices = new java.util.ArrayList<HaEntity>();
     /** 数据变化后置位，onPageFinished（页面真正渲染完成）时立即截图写待机图 */
     private boolean pendingCapture = false;
     /** Java 侧权威电源状态：息屏/亮屏瞬间下发的 setPwr JS 若赶上页面重载会被丢弃，
@@ -46,11 +51,18 @@ public class MainActivity extends Activity {
     /** 公网发送页地址 */
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
 
+    /** Home Assistant（家庭局域网，明文 http 仅限可信内网） */
+    private static final String HA_URL = "http://192.168.50.111:8123";
+    private static final String HA_TOKEN =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhYTA0OGUyOWVmYjQ0ZTg0OTZlNGUzZWNmMjI0NzExYiIsImlhdCI6MTc5NzYxNjM4NywiZXhwIjoyMTEyOTc2Mzg3fQ.CwwZFisIhvbQ1H1w5NIKM5G7B5z9JtJfmEr8DheWB74";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new NotesStore(this);
         htmlTemplate = readAsset("notes.html");
+        haTemplate = readAsset("ha.html");
+        haClient = new HaClient(HA_URL, HA_TOKEN);
 
         web = new WebView(this);
         setContentView(web);
@@ -81,8 +93,9 @@ public class MainActivity extends Activity {
                 } else {
                     web.evaluateJavascript("window.setPwr&&window.setPwr('sleep'," + jsStr(sleepTime) + ")", null);
                 }
-                if (pendingCapture || !screenIsOn) {
-                    // 亮屏：仅数据变化预写；息屏：页面加载完必截图（重载后的新页面必须写成待机图）
+                if ((pendingCapture || !screenIsOn) && !showingDevices) {
+                    // 亮屏：仅数据变化预写；息屏：页面加载完必截图（重载后的新页面必须写成待机图）。
+                    // 设备页不写待机图——待机图永远保持 todo 看板
                     pendingCapture = false;
                     if (!screenIsOn) holdSleepCaptureLocks(); // 截图期间别让 CPU 挂起
                     ui.removeCallbacks(captureRun);
@@ -112,6 +125,26 @@ public class MainActivity extends Activity {
             tab = p[1];
             lastData = null; // tab 切换必须重绘
             ui.post(new Runnable() { public void run() { renderPage(); } });
+            return;
+        }
+        if ("devices".equals(action)) {
+            // 智能设备页（Home Assistant）：列表异步拉取，页面先显示"正在加载"
+            ui.post(new Runnable() { public void run() { showDevices(); } });
+            return;
+        }
+        if ("back".equals(action)) {
+            // 设备页返回 todo：强制重绘（设备页期间轮询到的数据变化此时才应用）
+            ui.post(new Runnable() { public void run() {
+                showingDevices = false;
+                lastData = null;
+                renderPage();
+            }});
+            return;
+        }
+        if ("hatoggle".equals(action) && p.length >= 2) {
+            // act://hatoggle/<entity_id>：调用 HA 服务，完成后自动刷新列表
+            final String eid = url.substring("act://hatoggle/".length());
+            toggleDevice(eid);
             return;
         }
         if ("voice".equals(action)) {
@@ -187,6 +220,7 @@ public class MainActivity extends Activity {
 
     /** 数据没变就不重载页面，二维码展开状态不会被 5 秒轮询收起 */
     private void renderPage() {
+        if (showingDevices) return; // 设备页期间轮询到的变化暂存，返回 todo 时统一重绘
         String data = store.all().toString();
         if (data.equals(lastData)) {
             pendingCapture = false; // 没有重载发生，之前挂起的截图任务作废（防止徽章错状态的旧截图）
@@ -229,6 +263,67 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             public void run() { renderPage(); }
         });
+    }
+
+    /* ---------- 智能设备（Home Assistant） ---------- */
+
+    /** 打开设备页：先加载静态骨架（含"正在加载"），再异步拉 HA 实体回推渲染 */
+    private void showDevices() {
+        showingDevices = true;
+        String page = haTemplate.replace("/*__DEV__*/", "var __DEV__='[]';");
+        web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
+        refreshDevices();
+    }
+
+    /** 拉 HA 全部可控实体 → 离线的排最后 → JSON 回推给页面渲染 */
+    private void refreshDevices() {
+        new Thread(new Runnable() { public void run() {
+            try {
+                java.util.List<HaEntity> list = haClient.fetchStates();
+                synchronized (MainActivity.this) { lastDevices = list; }
+                java.util.Collections.sort(list, new java.util.Comparator<HaEntity>() {
+                    public int compare(HaEntity a, HaEntity b) {
+                        boolean na = a.isUnavailable(), nb = b.isUnavailable();
+                        if (na != nb) return na ? 1 : -1; // 可用的在前
+                        return 0; // 其余保持 HA 原序
+                    }
+                });
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (HaEntity e : list) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("id", e.id);
+                    o.put("name", e.name);
+                    o.put("label", e.stateLabel());
+                    o.put("on", e.isOn());
+                    o.put("na", e.isUnavailable());
+                    arr.put(o);
+                }
+                pushDevicesJs("window.setDevices&&window.setDevices(" + jsStr(arr.toString()) + ")");
+            } catch (Throwable e) {
+                pushDevicesJs("window.devError&&window.devError(" + jsStr(String.valueOf(e.getMessage())) + ")");
+            }
+        }}, "ha-fetch").start();
+    }
+
+    private void pushDevicesJs(final String js) {
+        ui.post(new Runnable() { public void run() { web.evaluateJavascript(js, null); } });
+    }
+
+    /** 点击设备：调 HA 服务（cover/lock 的动作随状态在 HaEntity 里已定好），完成后刷新状态 */
+    private void toggleDevice(final String id) {
+        new Thread(new Runnable() { public void run() {
+            HaEntity target = null;
+            synchronized (MainActivity.this) {
+                for (HaEntity e : lastDevices) { if (e.id.equals(id)) { target = e; break; } }
+            }
+            if (target == null || target.isUnavailable()) return;
+            try {
+                haClient.callService(target);
+                refreshDevices(); // 重新拉状态，按钮状态以 HA 为准
+            } catch (Throwable e) {
+                pushDevicesJs("window.devError&&window.devError(" + jsStr("控制失败：" + e.getMessage()) + ")");
+            }
+        }}, "ha-toggle").start();
     }
 
     @Override
@@ -298,6 +393,10 @@ public class MainActivity extends Activity {
                     public void run() {
                         if (Intent.ACTION_SCREEN_OFF.equals(act)) {
                             screenIsOn = false; // Java 侧权威状态，页面重载完成后据此补发徽章
+                            if (showingDevices) {
+                                // 设备页入睡：待机图保持最后的 todo 看板，不截图不持锁不拉同步
+                                return;
+                            }
                             // 先短暂持锁（6 秒超时自动释放）：防止 CPU 挂起/WiFi 睡眠打断同步+截图
                             holdSleepCaptureLocks();
                             String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)

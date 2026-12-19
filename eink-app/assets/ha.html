@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>智能设备</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{padding:10px 14px 40px}
+.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000;padding-bottom:8px;margin-bottom:8px}
+.title{font-size:30px;font-weight:700;letter-spacing:2px}
+.hstat{display:flex;align-items:center;gap:7px}
+.hstat a{font-size:15px;font-weight:700;border:2px solid #000;padding:3px 9px;text-decoration:none;color:#000;background:#fff}
+.hint{font-size:13px;text-align:center;margin:8px 0 10px}
+.dev{border:2px solid #000;padding:12px 14px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:inherit;background:#fff}
+.dev .nm{font-size:19px;font-weight:700;flex:1;line-height:1.3;word-break:break-word}
+.dev .st{flex:0 0 auto;font-size:14px;font-weight:700;border:2px solid #000;padding:4px 10px;margin-left:10px;background:#fff;color:#000}
+.dev.on{background:#000;color:#fff}
+.dev.on .st{border-color:#fff;background:#fff;color:#000}
+.dev.na{border-style:dashed;color:#888}
+.dev.na .st{border-color:#888;color:#888}
+.err{border:2px dashed #000;padding:16px;font-size:16px;margin-top:10px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd">
+    <div class="title">智能设备</div>
+    <div class="hstat"><a href="act://back">返回</a></div>
+  </div>
+  <div class="hint">点一下即控制 · 状态自动刷新</div>
+  <div id="list"><div class="err">正在加载设备…</div></div>
+</div>
+
+<script>
+/*__DEV__*/
+var DEV=[]; try{ DEV=(typeof __DEV__!=='undefined')?JSON.parse(__DEV__):[]; }catch(e){}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function render(){
+  var box=document.getElementById('list');
+  if(!DEV.length){ box.innerHTML='<div class="err">HA 里没有可控设备</div>'; return; }
+  var h='';
+  DEV.forEach(function(x){
+    var cls='dev'+(x.na?' na':(x.on?' on':''));
+    var act=x.na?' href="javascript:void(0)"':(' href="act://hatoggle/'+esc(x.id)+'"');
+    h+='<a class="'+cls+'"'+act+'><div class="nm">'+esc(x.name)+'</div><div class="st">'+esc(x.label)+'</div></a>';
+  });
+  box.innerHTML=h;
+}
+/* Java 侧拉到设备列表后回推渲染（异步，页面先出"正在加载"） */
+window.setDevices=function(json){
+  try{ DEV=JSON.parse(json); }catch(e){ DEV=[]; }
+  render();
+};
+window.devError=function(msg){
+  document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)+'<br>检查 HA 是否在线后点返回再进</div>';
+};
+if (DEV.length) render();
+</script>
+</body>
+</html>

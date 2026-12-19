@@ -1,0 +1,133 @@
+package com.onyx.jdreadnotes;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Home Assistant REST API 的最小客户端（移植自 jdread-ha 项目）。
+ * 只依赖 Android 从 API 1 就有的 HttpURLConnection 与 org.json，
+ * 因此可以在 Android 4.4 (API 19) 上运行。
+ */
+public class HaClient {
+
+    private final String baseUrl;
+    private final String token;
+
+    public HaClient(String baseUrl, String token) {
+        this.baseUrl = normalize(baseUrl);
+        this.token = token == null ? "" : token.trim();
+    }
+
+    private static String normalize(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    /** GET /api/states —— 拉取全部实体状态（内部过滤出可控实体）。 */
+    public List<HaEntity> fetchStates() throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = open(baseUrl + "/api/states", "GET");
+            check(conn);
+            String body = readAll(conn.getInputStream());
+            JSONArray arr = new JSONArray(body);
+            List<HaEntity> out = new ArrayList<HaEntity>();
+            for (int i = 0; i < arr.length(); i++) {
+                try {
+                    HaEntity e = HaEntity.fromJson(arr.getJSONObject(i));
+                    if (e != null) out.add(e);
+                } catch (Exception ignore) {
+                    // 单个实体解析失败不影响整体
+                }
+            }
+            return out;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** POST /api/services/&lt;domain&gt;/&lt;service&gt; —— 点击设备时调用。 */
+    public void callService(HaEntity e) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = open(baseUrl + "/api/services/" + e.domain + "/" + e.action, "POST");
+            conn.setDoOutput(true);
+            JSONObject payload = new JSONObject();
+            payload.put("entity_id", e.id);
+            byte[] bytes = payload.toString().getBytes("UTF-8");
+            OutputStream os = conn.getOutputStream();
+            os.write(bytes);
+            os.flush();
+            os.close();
+            check(conn);
+            // 读完响应便于连接复用
+            readAll(conn.getInputStream());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** GET /api/ —— 连接测试。 */
+    public void test() throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = open(baseUrl + "/api/", "GET");
+            check(conn);
+            readAll(conn.getInputStream());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private HttpURLConnection open(String urlStr, String method) throws IOException {
+        URL url = new URL(urlStr);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(8000);
+        conn.setReadTimeout(12000);
+        conn.setUseCaches(false);
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setRequestProperty("Accept", "application/json");
+        if ("POST".equals(method)) {
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        }
+        return conn;
+    }
+
+    private void check(HttpURLConnection conn) throws Exception {
+        int code = conn.getResponseCode();
+        if (code >= 200 && code < 300) return;
+        String detail = "";
+        try {
+            detail = readAll(conn.getErrorStream());
+        } catch (Exception ignore) {
+        }
+        if (detail.length() > 120) detail = detail.substring(0, 120);
+        if (code == 401 || code == 403) {
+            throw new Exception("令牌无效 (HTTP " + code + ")");
+        }
+        throw new Exception("HTTP " + code + (detail.length() > 0 ? " " + detail : ""));
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        if (in == null) return "";
+        BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+        String line;
+        while ((line = br.readLine()) != null) sb.append(line);
+        br.close();
+        return sb.toString();
+    }
+}
