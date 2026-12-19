@@ -4,3 +4,6 @@ packaged_run*.log
 node_modules/
 dist/
 electron_run.log
+dev*.log
+dragtest.html
+dragtext.html
