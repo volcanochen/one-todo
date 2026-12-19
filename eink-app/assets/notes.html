@@ -22,8 +22,12 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 .item{border:2px solid #000;padding:10px 12px;margin-bottom:9px;page-break-inside:avoid}
 .item.done{border-style:dashed}
 .meta{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;border-bottom:1px solid #000;padding-bottom:4px;margin-bottom:6px}
-.txt{font-size:19px;line-height:1.5;word-break:break-word;white-space:pre-wrap}
+.txt{font-size:24px;font-weight:700;line-height:1.45;word-break:break-word;white-space:pre-wrap}
 .item.done .txt{text-decoration:line-through}
+/* 待办行：文字与 ✓ 同一栏，✓ 靠右 */
+.row{display:flex;align-items:center;gap:10px}
+.row .txt{flex:1 1 auto}
+.row .chk{flex:0 0 auto;text-align:center;border:2px solid #000;padding:4px 0;width:54px;font-size:26px;font-weight:900;line-height:1.1;text-decoration:none;color:#000;background:#fff}
 /* 操作行右对齐：待办只有一个 ✓；其余页用 txt2 文字按钮 */
 .ops{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 .ops a{flex:0 0 auto;text-align:center;border:2px solid #000;padding:6px 0;width:64px;font-size:22px;font-weight:900;line-height:1.1;text-decoration:none;color:#000;background:#fff}
@@ -162,10 +166,10 @@ function render(){
           +'<div class="txt">'+esc(x.text||'')+'</div>'
           +'<div class="ops"><a class="txt2 solid" href="act://restore/'+id+'">恢复</a><a class="txt2" href="act://delete/'+id+'">彻底删除</a></div></div>';
       }else if(tab==='todo'){
-        /* 待办：右侧一个 ✓ 完成按钮；双击文字进入编辑 */
+        /* 待办：文字与右侧 ✓ 完成按钮同一栏；双击文字进入编辑 */
         h+='<div class="item"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>待办</span></div>'
-          +'<div class="txt" data-id="'+id+'">'+esc(x.text||'')+'</div>'
-          +'<div class="ops"><a href="act://toggle/'+id+'">✓</a></div></div>';
+          +'<div class="row"><div class="txt" data-id="'+id+'">'+esc(x.text||'')+'</div>'
+          +'<a class="chk" href="act://toggle/'+id+'">✓</a></div></div>';
       }else{
         h+='<div class="item done"><div class="meta"><span>#'+id+' · '+esc(x.time||'')+'</span><span>已完成</span></div>'
           +'<div class="txt" data-id="'+id+'">'+esc(x.text||'')+'</div>'
