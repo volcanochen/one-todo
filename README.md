@@ -16,7 +16,10 @@
 | `windows/` | Windows 轻量版：拖拽文字/文件到窗口即发送，双击 `发到one-todo.bat` 启动 |
 | `winapp/` | Windows 正式桌面版（Electron，NSIS 安装包）：任务板 + 托盘 + 开机自启；**投放条**平时隐藏，从任意应用选中文本拖向屏幕边缘（右缘/左缘/顶部居中，可在设置里选）时自动出现，松手即发送 |
 | `android-app/` | Android 客户端：注册系统分享目标，任意 App 点「分享 → 发到 one-todo」即可添加；内置任务板 |
-| `eink-app/` | JDRead 墨水屏阅读器客户端：屏幕常显任务板，点击可完成/扔垃圾桶；息屏后显示待机快照+桌面时钟 |
+| `eink-app/` | JDRead 墨水屏阅读器客户端：屏幕常显任务板，点击可完成/扔垃圾桶；息屏后显示待机快照+桌面时钟；**智能设备控制**：内置 Home Assistant 控制页，点按即控米家设备 |
+| `docs/` | 各端界面截图（README 预览图） |
+
+> 每个子目录有自己的 README.md，介绍该端的文件结构、构建与使用细节。
 
 ## 数据模型
 
@@ -72,6 +75,10 @@ JDRead 息屏后不黑屏——应用把当前画面写成固件待机图，息�
 3. **写全 17 个文件名**（`standby-0~7` + `ret01-03` + `ani01-03` + `san01-03`）—— 固件按屏保分组+轮播索引选文件
 
 依赖：`/data/local/assets/images/` 目录可写（需 `chmod 777`，原目录已备份为 `images_bak`）。
+
+## 智能设备控制（eink-app 特性）
+
+墨水屏任务板标题栏点「设」进入设备页：拉取家庭 Home Assistant（Docker 本机部署 + Xiaomi Miot Auto 集成）的全部可控实体（light / switch / fan / cover / lock / climate / scene / script…），**点一下即控制真实米家设备**，完成后自动刷新状态；cover/lock 动作随当前状态切换，离线实体排最后且置灰。HA 地址与长期令牌内置在 `eink-app/src/.../MainActivity.java`（仅限家庭可信局域网 http）。设备页期间息屏截图跳过，待机图保持 todo 看板。
 
 ## 架构
 
