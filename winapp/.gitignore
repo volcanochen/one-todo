@@ -1,3 +1,5 @@
+build*.log
+dev_run*.log
+packaged_run*.log
 node_modules/
 dist/
-electron_run.log
