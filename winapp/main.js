@@ -154,7 +154,7 @@ function startDragDetect() {
 function createTray() {
   const ic = nativeImage.createFromPath(path.join(__dirname, 'build', 'tray.png'));
   tray = new Tray(ic);
-  tray.setToolTip('one-todo');
+  tray.setToolTip('One Todo 桌面版');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '显示主窗口', click: () => { if (win) { win.show(); win.focus(); } } },
     { label: '拖动感应投放条：开', type: 'checkbox', checked: cfg.strip, click: (mi) => { setCfg({ strip: mi.checked }); if (win) win.webContents.send('cfg-changed', cfg); } },
