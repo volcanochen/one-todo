@@ -35,6 +35,10 @@ public class MainActivity extends Activity {
     private int batteryPct = -1;
     /** 数据变化后置位，onPageFinished（页面真正渲染完成）时立即截图写待机图 */
     private boolean pendingCapture = false;
+    /** Java 侧权威电源状态：息屏/亮屏瞬间下发的 setPwr JS 若赶上页面重载会被丢弃，
+     *  导致待机图徽章错误。页面每次加载完成后按这里的真实状态补发徽章 */
+    private boolean screenIsOn = true;
+    private String sleepTime = "";
     /** 仅息屏瞬间短暂持有的锁（6 秒自动超时释放）：保证"先同步→再截图"能跑完。平时休眠零锁零功耗 */
     private android.os.PowerManager.WakeLock cpuLock;
     private android.net.wifi.WifiManager.WifiLock wifiLock;
@@ -66,14 +70,23 @@ public class MainActivity extends Activity {
             }
             @Override
             public void onPageFinished(WebView v, String url) {
-                // 页面真正渲染完成后：推电量 + 立即写待机图（数据变化 → 尽快出图，不留旧画面）
+                // 页面真正渲染完成后：推电量
                 if (batteryPct >= 0) {
                     web.evaluateJavascript("window.setBattery&&window.setBattery(" + batteryPct + ")", null);
                 }
-                if (pendingCapture) {
+                // 按 Java 侧记录的真实电源状态补发徽章：息屏/亮屏瞬间的 setPwr JS
+                // 若赶上页面重载会被丢弃（徽章错成"运行中"/卡在"休眠中"），这里兜底纠正
+                if (screenIsOn) {
+                    web.evaluateJavascript("window.setPwr&&window.setPwr('run')", null);
+                } else {
+                    web.evaluateJavascript("window.setPwr&&window.setPwr('sleep'," + jsStr(sleepTime) + ")", null);
+                }
+                if (pendingCapture || !screenIsOn) {
+                    // 亮屏：仅数据变化预写；息屏：页面加载完必截图（重载后的新页面必须写成待机图）
                     pendingCapture = false;
+                    if (!screenIsOn) holdSleepCaptureLocks(); // 截图期间别让 CPU 挂起
                     ui.removeCallbacks(captureRun);
-                    ui.postDelayed(captureRun, 250);
+                    ui.postDelayed(captureRun, 300);
                 }
             }
         });
@@ -175,7 +188,10 @@ public class MainActivity extends Activity {
     /** 数据没变就不重载页面，二维码展开状态不会被 5 秒轮询收起 */
     private void renderPage() {
         String data = store.all().toString();
-        if (data.equals(lastData)) return;
+        if (data.equals(lastData)) {
+            pendingCapture = false; // 没有重载发生，之前挂起的截图任务作废（防止徽章错状态的旧截图）
+            return;
+        }
         lastData = data;
         String page = htmlTemplate
                 .replace("/*__DATA__*/", "var __DATA__=" + jsStr(data) + ";")
@@ -281,11 +297,14 @@ public class MainActivity extends Activity {
                 ui.post(new Runnable() {
                     public void run() {
                         if (Intent.ACTION_SCREEN_OFF.equals(act)) {
+                            screenIsOn = false; // Java 侧权威状态，页面重载完成后据此补发徽章
                             // 先短暂持锁（6 秒超时自动释放）：防止 CPU 挂起/WiFi 睡眠打断同步+截图
                             holdSleepCaptureLocks();
                             String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                                     .format(new java.util.Date());
+                            sleepTime = t;
                             // 徽章切"休眠中"并写入 localStorage（重载后不丢），大时钟跳到当前时间
+                            // （若此刻页面恰好在重载，这条 JS 会丢，由 onPageFinished 按真实状态补发）
                             web.evaluateJavascript("window.setPwr&&window.setPwr('sleep'," + jsStr(t) + ")", null);
                             // 立刻保存（600ms，不等同步）：固件在入睡瞬间就加载息屏图，必须抢在它前面；
                             // 平时数据变化时已预写过最新画面，这里只需补上"休眠中"徽章
@@ -298,6 +317,7 @@ public class MainActivity extends Activity {
                                 });
                             }
                         } else if (Intent.ACTION_SCREEN_ON.equals(act)) {
+                            screenIsOn = true; // 同上，onPageFinished 据此补发徽章
                             web.evaluateJavascript("window.setPwr&&window.setPwr('run')", null);
                             releaseSleepCaptureLocks(); // 万一截图流程被异常中断，亮屏时兜底释放
                             // 唤醒立即拉一次云端，避免亮屏后最长 30 秒才看到新任务
