@@ -27,7 +27,7 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 <div class="wrap">
   <div class="hd">
     <div class="title">智能设备</div>
-    <div class="hstat"><a href="act://back">返回</a></div>
+    <div class="hstat"><a href="act://hasettings">设置</a><a href="act://back">返回</a></div>
   </div>
   <div class="hint">点一下即控制 · 状态自动刷新</div>
   <div id="list"><div class="err">正在加载设备…</div></div>
@@ -54,7 +54,7 @@ window.setDevices=function(json){
   render();
 };
 window.devError=function(msg){
-  document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)+'<br>检查 HA 是否在线后点返回再进</div>';
+  document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)+'<br>点右上角「设置」检查地址与令牌</div>';
 };
 if (DEV.length) render();
 </script>

@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private Handler ui = new Handler(Looper.getMainLooper());
     private String htmlTemplate;
     private String haTemplate;
+    private String haSettingsTemplate;
     private String tab = "todo";
     private String lastData = null;
     private BroadcastReceiver screenReceiver;
@@ -51,8 +52,9 @@ public class MainActivity extends Activity {
     /** 公网发送页地址 */
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
 
-    /** Home Assistant（家庭局域网，明文 http 仅限可信内网） */
-    private static final String HA_URL = "http://192.168.50.111:8123";
+    /** Home Assistant（家庭局域网，明文 http 仅限可信内网）。
+     *  令牌可用 /data/local/assets/ha_token.txt 覆盖内置值（换 HA 实例免重装，重启应用生效） */
+    private static final String HA_URL = "http://192.168.50.2:8123";
     private static final String HA_TOKEN =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhYTA0OGUyOWVmYjQ0ZTg0OTZlNGUzZWNmMjI0NzExYiIsImlhdCI6MTc5NzYxNjM4NywiZXhwIjoyMTEyOTc2Mzg3fQ.CwwZFisIhvbQ1H1w5NIKM5G7B5z9JtJfmEr8DheWB74";
 
@@ -62,7 +64,8 @@ public class MainActivity extends Activity {
         store = new NotesStore(this);
         htmlTemplate = readAsset("notes.html");
         haTemplate = readAsset("ha.html");
-        haClient = new HaClient(HA_URL, HA_TOKEN);
+        haSettingsTemplate = readAsset("ha_settings.html");
+        haClient = new HaClient(haUrl(), haToken());
 
         web = new WebView(this);
         setContentView(web);
@@ -130,6 +133,16 @@ public class MainActivity extends Activity {
         if ("devices".equals(action)) {
             // 智能设备页（Home Assistant）：列表异步拉取，页面先显示"正在加载"
             ui.post(new Runnable() { public void run() { showDevices(); } });
+            return;
+        }
+        if ("hasettings".equals(action)) {
+            ui.post(new Runnable() { public void run() { showHaSettings(); } });
+            return;
+        }
+        if ("hasave".equals(action)) {
+            // act://hasave/<enc地址>/<enc令牌>：用户在设置页保存，立即生效并回设备页测试
+            final String rest = url.substring("act://hasave/".length());
+            ui.post(new Runnable() { public void run() { saveHaSettings(rest); } });
             return;
         }
         if ("back".equals(action)) {
@@ -266,6 +279,56 @@ public class MainActivity extends Activity {
     }
 
     /* ---------- 智能设备（Home Assistant） ---------- */
+
+    /** HA 地址/令牌：设置页保存的 SharedPreferences 优先；否则令牌回退
+     *  /data/local/assets/ha_token.txt（adb 换令牌免重装），再回退内置常量 */
+    private String haUrl() {
+        return getSharedPreferences("ha", MODE_PRIVATE).getString("url", HA_URL);
+    }
+
+    private String haToken() {
+        return getSharedPreferences("ha", MODE_PRIVATE).getString("token", readHaToken());
+    }
+
+    /** 设置页：预填当前地址与令牌，用户修改后 act://hasave 保存 */
+    private void showHaSettings() {
+        showingDevices = true; // 设置页属于设备流程：息屏截图同样跳过
+        String page = haSettingsTemplate.replace("/*__HA_SET__*/",
+                "var __HA_URL__=" + jsStr(haUrl()) + ";var __HA_TOKEN__=" + jsStr(haToken()) + ";");
+        web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
+    }
+
+    /** 保存设置页提交的地址/令牌（URL 编码传输），立即重建客户端并回设备页测试连接 */
+    private void saveHaSettings(String rest) {
+        try {
+            int i = rest.indexOf('/');
+            if (i <= 0) return;
+            String a = java.net.URLDecoder.decode(rest.substring(0, i), "UTF-8").trim();
+            String t = java.net.URLDecoder.decode(rest.substring(i + 1), "UTF-8").trim();
+            if (a.length() == 0 || t.length() == 0) return;
+            getSharedPreferences("ha", MODE_PRIVATE).edit()
+                    .putString("url", a).putString("token", t).commit();
+            haClient = new HaClient(a, t);
+        } catch (Throwable e) {
+            android.util.Log.w("todo-standby", "ha save failed: " + e);
+        }
+        showDevices(); // 回设备页拉一次，连接失败页面会显示明确错误
+    }
+
+    /** HA 令牌：内置常量为准；/data/local/assets/ha_token.txt 存在且非空则覆盖（换 HA 实例免重装） */
+    private static String readHaToken() {
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream("/data/local/assets/ha_token.txt");
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] b = new byte[512];
+            int n;
+            while ((n = in.read(b)) > 0) bos.write(b, 0, n);
+            in.close();
+            String t = new String(bos.toByteArray(), "UTF-8").trim();
+            if (t.length() > 0) return t;
+        } catch (Throwable e) {}
+        return HA_TOKEN;
+    }
 
     /** 打开设备页：先加载静态骨架（含"正在加载"），再异步拉 HA 实体回推渲染 */
     private void showDevices() {
