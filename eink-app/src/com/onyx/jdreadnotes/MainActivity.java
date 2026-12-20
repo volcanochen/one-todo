@@ -149,24 +149,21 @@ public class MainActivity extends Activity {
             return;
         }
         if ("home".equals(action)) {
-            // act://home：回到安卓系统桌面（JDRead 主页）。one-todo 仍在后台常驻，
-            // 息屏待机图照常更新；回应用用电源键唤醒直达或桌面图标即可。
-            // 注意：这台固件 resolveActivity 被魔改，标准 ACTION_MAIN+CATEGORY_HOME
-            // 查不到桌面（ActivityNotFoundException），必须显式指定 JDRead 的
-            // HomeActivity；显式失败再回退标准 HOME（防换固件包名变化）。
+            // act://home：打开 Android 原生系统设置（Settings）。one-todo 仍在后台
+            // 常驻，息屏待机图照常更新；回应用电源键唤醒直达即可。
             try {
-                Intent i = new Intent().setClassName("com.onyx.jdread",
-                        "com.onyx.jdread.main.activity.HomeActivity");
+                Intent i = new Intent(android.provider.Settings.ACTION_SETTINGS);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
             } catch (Throwable e1) {
+                // 回退显式启动（防个别固件禁了隐式 settings intent）
                 try {
-                    Intent i = new Intent(Intent.ACTION_MAIN);
-                    i.addCategory(Intent.CATEGORY_HOME);
+                    Intent i = new Intent().setClassName("com.android.settings",
+                            "com.android.settings.Settings");
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
                 } catch (Throwable e) {
-                    android.util.Log.w("todo-standby", "go home failed: " + e);
+                    android.util.Log.w("todo-standby", "go settings failed: " + e);
                 }
             }
             return;
