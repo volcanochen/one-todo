@@ -13,7 +13,7 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
 .hstat a{font-size:15px;font-weight:700;border:2px solid #000;padding:3px 9px;text-decoration:none;color:#000;background:#fff}
 .lbl{font-size:16px;font-weight:700;margin:12px 0 6px}
 .sub{font-size:12.5px;font-weight:400;color:#333;margin-top:2px}
-#u,#e,#c{width:100%;border:3px solid #000;padding:10px;font-size:15px;font-family:monospace;background:#fff;outline:none;resize:none}
+#u,#e,#c,#ap{width:100%;border:3px solid #000;padding:10px;font-size:15px;font-family:monospace;background:#fff;outline:none;resize:none}
 .save{display:block;text-align:center;border:3px solid #000;padding:13px 4px;margin-top:18px;font-size:18px;font-weight:900;text-decoration:underline;color:#000;background:#fff;outline:2px solid #000;outline-offset:-6px}
 .msg{margin-top:12px;font-size:14px;font-weight:700;display:none}
 .msg.err{display:block}
@@ -32,29 +32,33 @@ html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft Y
   <input id="e" type="text" autocomplete="off">
   <div class="lbl">分享码 <span class="sub">（外网平台门禁用，每个请求自动携带）</span></div>
   <input id="c" type="text" autocomplete="off">
+  <div class="lbl">agent 令牌端口 <span class="sub">（在家取令牌的端口，默认 8125；agent 换端口时改这里）</span></div>
+  <input id="ap" type="number" inputmode="numeric" autocomplete="off">
   <a class="save" id="save">保存并测试</a>
   <div class="msg" id="msg"></div>
-  <div class="hint">线路规则：默认走外网隧道；进入设备页时快速探测内网地址，通了（在家）自动切内网直连，请求失败也会自动换线重试。<br>HA 令牌无需配置：统一由 NAS agent 发放（在家 http://NAS:8125/token，在外经隧道 /__agent__/ha-token），app 自动获取并缓存。<br>保存后自动回到设备页测试连接。</div>
+  <div class="hint">线路规则：默认走外网隧道；进入设备页时快速探测内网地址，通了（在家）自动切内网直连，请求失败也会自动换线重试。<br>HA 令牌无需配置：统一由 NAS agent 发放（在家 http://NAS:agent端口/token，在外经隧道 /__agent__/ha-token），app 自动获取并缓存。<br>保存后自动回到设备页测试连接。</div>
 </div>
 
 <script>
 /*__HA_SET__*/
 var u=document.getElementById('u'), e=document.getElementById('e'), c=document.getElementById('c'),
-    msg=document.getElementById('msg');
+    ap=document.getElementById('ap'), msg=document.getElementById('msg');
 try{
   u.value=(typeof __HA_URL__!=='undefined')?__HA_URL__:'';
   e.value=(typeof __HA_EXT__!=='undefined')?__HA_EXT__:'';
   c.value=(typeof __HA_SC__!=='undefined')?__HA_SC__:'';
+  ap.value=(typeof __HA_AP__!=='undefined'&&__HA_AP__)?__HA_AP__:8125;
 }catch(err){}
 function err(m){ msg.textContent=m; msg.className='msg err'; }
 document.getElementById('save').onclick=function(){
-  var a=(u.value||'').trim(), x=(e.value||'').trim(), sc=(c.value||'').trim();
+  var a=(u.value||'').trim(), x=(e.value||'').trim(), sc=(c.value||'').trim(), p=(ap.value||'').trim();
   if(!a){ err('内网地址不能为空'); return; }
   if(!/^https?:\/\//.test(a)){ err('内网地址需以 http:// 或 https:// 开头'); return; }
   if(x && !/^https?:\/\//.test(x)){ err('外网地址需以 http:// 或 https:// 开头'); return; }
   if(x && !sc){ err('走外网时分享码不能为空'); return; }
+  if(!/^\d+$/.test(p) || +p<1 || +p>65535){ err('agent 端口需为 1-65535 的数字'); return; }
   msg.className='msg';
-  location.href='act://hasave/'+encodeURIComponent(a)+'/'+encodeURIComponent(x)+'/'+encodeURIComponent(sc);
+  location.href='act://hasave/'+encodeURIComponent(a)+'/'+encodeURIComponent(x)+'/'+encodeURIComponent(sc)+'/'+p;
 };
 </script>
 </body>

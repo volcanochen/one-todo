@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
         htmlTemplate = readAsset("notes.html");
         haTemplate = readAsset("ha.html");
         haSettingsTemplate = readAsset("ha_settings.html");
-        haClient = new HaClient(haUrl(), haExtUrl(), haSharecode());
+        haClient = new HaClient(haUrl(), haExtUrl(), haSharecode(), haAgentPort());
 
         web = new WebView(this);
         setContentView(web);
@@ -334,18 +334,24 @@ public class MainActivity extends Activity {
         return getSharedPreferences("ha", MODE_PRIVATE).getString("sharecode", HA_SHARECODE);
     }
 
+    /** 内网 agent 令牌服务端口（设置页可配；agent 与 HA 同机时无需改动，默认 8125） */
+    private int haAgentPort() {
+        return getSharedPreferences("ha", MODE_PRIVATE).getInt("agent_port", 8125);
+    }
+
     /** 设置页：预填当前地址/分享码（令牌由 agent 发放，不再配置），用户修改后 act://hasave 保存 */
     private void showHaSettings() {
         showingDevices = true; // 设置页属于设备流程：息屏截图同样跳过
         String page = haSettingsTemplate.replace("/*__HA_SET__*/",
                 "var __HA_URL__=" + jsStr(haUrl()) + ";"
-                + "var __HA_EXT__=" + jsStr(haExtUrl()) + ";var __HA_SC__=" + jsStr(haSharecode()) + ";");
+                + "var __HA_EXT__=" + jsStr(haExtUrl()) + ";var __HA_SC__=" + jsStr(haSharecode()) + ";"
+                + "var __HA_AP__=" + haAgentPort() + ";");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
     }
 
-    /** 保存设置页提交的地址/分享码（URL 编码传输），立即重建客户端并回设备页测试连接。
-     *  格式 act://hasave/<enc内网地址>/<enc外网地址>/<enc分享码>；
-     *  令牌不再保存（历史遗留的 token 键一并清掉）。 */
+    /** 保存设置页提交的地址/分享码/agent端口（URL 编码传输），立即重建客户端并回设备页测试连接。
+     *  格式 act://hasave/<enc内网地址>/<enc外网地址>/<enc分享码>/<agent端口>；
+     *  端口段可选（兼容旧 3 段），非法值忽略；令牌不再保存（历史遗留的 token 键一并清掉）。 */
     private void saveHaSettings(String rest) {
         try {
             String[] p = rest.split("/");
@@ -353,10 +359,17 @@ public class MainActivity extends Activity {
             if (a.length() == 0) return;
             String x = p.length >= 2 ? java.net.URLDecoder.decode(p[1], "UTF-8").trim() : haExtUrl();
             String c = p.length >= 3 ? java.net.URLDecoder.decode(p[2], "UTF-8").trim() : haSharecode();
-            getSharedPreferences("ha", MODE_PRIVATE).edit()
+            android.content.SharedPreferences.Editor ed = getSharedPreferences("ha", MODE_PRIVATE).edit()
                     .putString("url", a).putString("ext_url", x)
-                    .putString("sharecode", c).remove("token").commit();
-            haClient = new HaClient(haUrl(), haExtUrl(), haSharecode());
+                    .putString("sharecode", c).remove("token");
+            if (p.length >= 4) {
+                try {
+                    int ap = Integer.parseInt(java.net.URLDecoder.decode(p[3], "UTF-8").trim());
+                    if (ap >= 1 && ap <= 65535) ed.putInt("agent_port", ap);
+                } catch (NumberFormatException ignore) {}
+            }
+            ed.commit();
+            haClient = new HaClient(haUrl(), haExtUrl(), haSharecode(), haAgentPort());
         } catch (Throwable e) {
             android.util.Log.w("todo-standby", "ha save failed: " + e);
         }

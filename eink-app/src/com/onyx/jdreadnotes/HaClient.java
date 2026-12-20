@@ -35,11 +35,12 @@ import org.json.JSONObject;
  */
 public class HaClient {
 
-    private static final int AGENT_TOKEN_PORT = 8125;
+    private static final int DEFAULT_AGENT_TOKEN_PORT = 8125;
 
     private final String intBase;   // 内网 HA 直连地址
     private final String extBase;   // 外网隧道地址（空串 = 停用外网）
     private final String sharecode; // WorkBuddy 平台门禁分享码
+    private final int agentPort;    // 内网 agent 令牌服务端口（设置页可配，默认 8125）
 
     /** 从 agent 取到的 HA 令牌（惰性获取并缓存，401 时清空重取） */
     private volatile String agToken;
@@ -50,9 +51,14 @@ public class HaClient {
     private static final long REPROBE_MS = 60000;
 
     public HaClient(String internalUrl, String externalUrl, String sharecode) {
+        this(internalUrl, externalUrl, sharecode, DEFAULT_AGENT_TOKEN_PORT);
+    }
+
+    public HaClient(String internalUrl, String externalUrl, String sharecode, int agentPort) {
         this.intBase = normalize(internalUrl);
         this.extBase = normalize(externalUrl);
         this.sharecode = sharecode == null ? "" : sharecode.trim();
+        this.agentPort = agentPort > 0 ? agentPort : DEFAULT_AGENT_TOKEN_PORT;
     }
 
     private static String normalize(String s) {
@@ -291,11 +297,12 @@ public class HaClient {
         return t;
     }
 
-    /** 内网 agent 令牌服务地址：http://192.168.50.2:8123 → http://192.168.50.2:8125/token */
+    /** 内网 agent 令牌服务地址：http://192.168.50.2:8123 → http://192.168.50.2:8125/token
+     *  （主机取自内网 HA 地址，端口是设置页可配的 agentPort） */
     private String intAgentTokenUrl() {
         try {
             URL u = new URL(intBase);
-            return u.getProtocol() + "://" + u.getHost() + ":" + AGENT_TOKEN_PORT + "/token";
+            return u.getProtocol() + "://" + u.getHost() + ":" + agentPort + "/token";
         } catch (Exception e) {
             return "";
         }
