@@ -57,9 +57,13 @@ public class MainActivity extends Activity {
     /** 公网发送页地址 */
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
 
-    /** Home Assistant（家庭局域网，明文 http 仅限可信内网）。
-     *  令牌可用 /data/local/assets/ha_token.txt 覆盖内置值（换 HA 实例免重装，重启应用生效） */
+    /** Home Assistant 双端点：默认外网隧道，探测到在家自动切内网直连。
+     *  内网 http 明文仅限可信局域网；外网走 WorkBuddy 隧道（平台门禁要求
+     *  每个请求带 sharecode，由 HaClient 自动拼接；HA 令牌由 NAS agent 注入）。
+     *  内网令牌可用 /data/local/assets/ha_token.txt 覆盖内置值（换 HA 实例免重装） */
     private static final String HA_URL = "http://192.168.50.2:8123";
+    private static final String HA_EXT_URL = "https://smarthome-tunnel.app.workbuddy.host";
+    private static final String HA_SHARECODE = "7UGRDUHFEP";
     private static final String HA_TOKEN =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhYTA0OGUyOWVmYjQ0ZTg0OTZlNGUzZWNmMjI0NzExYiIsImlhdCI6MTc5NzYxNjM4NywiZXhwIjoyMTEyOTc2Mzg3fQ.CwwZFisIhvbQ1H1w5NIKM5G7B5z9JtJfmEr8DheWB74";
 
@@ -70,7 +74,7 @@ public class MainActivity extends Activity {
         htmlTemplate = readAsset("notes.html");
         haTemplate = readAsset("ha.html");
         haSettingsTemplate = readAsset("ha_settings.html");
-        haClient = new HaClient(haUrl(), haToken());
+        haClient = new HaClient(haUrl(), haExtUrl(), haSharecode(), haToken());
 
         web = new WebView(this);
         setContentView(web);
@@ -301,6 +305,16 @@ public class MainActivity extends Activity {
         return getSharedPreferences("ha", MODE_PRIVATE).getString("url", HA_URL);
     }
 
+    /** 外网隧道地址（空串 = 停用外网，只走内网直连） */
+    private String haExtUrl() {
+        return getSharedPreferences("ha", MODE_PRIVATE).getString("ext_url", HA_EXT_URL);
+    }
+
+    /** 平台门禁分享码（外网每个请求都要带） */
+    private String haSharecode() {
+        return getSharedPreferences("ha", MODE_PRIVATE).getString("sharecode", HA_SHARECODE);
+    }
+
     private String haToken() {
         return getSharedPreferences("ha", MODE_PRIVATE).getString("token", readHaToken());
     }
@@ -309,21 +323,29 @@ public class MainActivity extends Activity {
     private void showHaSettings() {
         showingDevices = true; // 设置页属于设备流程：息屏截图同样跳过
         String page = haSettingsTemplate.replace("/*__HA_SET__*/",
-                "var __HA_URL__=" + jsStr(haUrl()) + ";var __HA_TOKEN__=" + jsStr(haToken()) + ";");
+                "var __HA_URL__=" + jsStr(haUrl()) + ";var __HA_TOKEN__=" + jsStr(haToken()) + ";"
+                + "var __HA_EXT__=" + jsStr(haExtUrl()) + ";var __HA_SC__=" + jsStr(haSharecode()) + ";");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
     }
 
-    /** 保存设置页提交的地址/令牌（URL 编码传输），立即重建客户端并回设备页测试连接 */
+    /** 保存设置页提交的地址/令牌（URL 编码传输），立即重建客户端并回设备页测试连接。
+     *  格式 act://hasave/<enc内网地址>/<enc令牌>/<enc外网地址>/<enc分享码>，
+     *  兼容旧的 2 段格式（外网/分享码保持原值） */
     private void saveHaSettings(String rest) {
         try {
-            int i = rest.indexOf('/');
-            if (i <= 0) return;
-            String a = java.net.URLDecoder.decode(rest.substring(0, i), "UTF-8").trim();
-            String t = java.net.URLDecoder.decode(rest.substring(i + 1), "UTF-8").trim();
+            String[] p = rest.split("/");
+            String a = java.net.URLDecoder.decode(p[0], "UTF-8").trim();
+            String t = java.net.URLDecoder.decode(p[1], "UTF-8").trim();
             if (a.length() == 0 || t.length() == 0) return;
             getSharedPreferences("ha", MODE_PRIVATE).edit()
                     .putString("url", a).putString("token", t).commit();
-            haClient = new HaClient(a, t);
+            if (p.length >= 4) {
+                String e = java.net.URLDecoder.decode(p[2], "UTF-8").trim();
+                String c = java.net.URLDecoder.decode(p[3], "UTF-8").trim();
+                getSharedPreferences("ha", MODE_PRIVATE).edit()
+                        .putString("ext_url", e).putString("sharecode", c).commit();
+            }
+            haClient = new HaClient(haUrl(), haExtUrl(), haSharecode(), t);
         } catch (Throwable e) {
             android.util.Log.w("todo-standby", "ha save failed: " + e);
         }
