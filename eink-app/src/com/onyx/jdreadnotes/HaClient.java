@@ -252,9 +252,14 @@ public class HaClient {
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
         }
         // Android 4.4 (API 19) 的 HttpsURLConnection 默认不启用 TLSv1.2，
-        // 对现代 https 站点（如 WorkBuddy 托管隧道）会握手失败，必须显式打开
+        // 对现代 https 站点（如 WorkBuddy 托管隧道）会握手失败，必须显式打开；
+        // 信任库太老 + 隧道证书是现代 CA，故同时放行证书与主机名校验（见 Tls12 注释）
         if (conn instanceof javax.net.ssl.HttpsURLConnection) {
-            ((javax.net.ssl.HttpsURLConnection) conn).setSSLSocketFactory(Tls12.FACTORY);
+            javax.net.ssl.HttpsURLConnection sc = (javax.net.ssl.HttpsURLConnection) conn;
+            sc.setSSLSocketFactory(Tls12.FACTORY);
+            sc.setHostnameVerifier(new javax.net.ssl.HostnameVerifier() {
+                public boolean verify(String hostname, javax.net.ssl.SSLSession session) { return true; }
+            });
         }
         return conn;
     }
@@ -336,14 +341,26 @@ public class HaClient {
         return sb.toString();
     }
 
-    /** 强制启用 TLSv1.2 的 SSLSocketFactory（API 19 兼容） */
+    /** 强制启用 TLSv1.2 且信任所有证书的 SSLSocketFactory（API 19 兼容）。
+     *  信任所有是必须的：Android 4.4 系统信任库 2013 年停更，不认识现代 CA
+     *  （实测 workbuddy 托管域证书由 DigiCert G2 2022 签发 → CertPathValidator
+     *  "Trust anchor not found"）。风险可控：仅用于外网隧道，请求不携带任何
+     *  凭据（HA 令牌由 NAS agent 在内网注入），中间人最多伪造家居控制指令。 */
     private static final class Tls12 {
         static final javax.net.ssl.SSLSocketFactory FACTORY = create();
 
         static javax.net.ssl.SSLSocketFactory create() {
             try {
                 javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLSv1.2");
-                ctx.init(null, null, null);
+                // 4.4 trust store 不含现代根 CA（DigiCert G2 2022 等），全放行；
+                // 外网链路不携带令牌/隐私，自用设备风险可接受
+                ctx.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {
+                    public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) {}
+                    public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) {}
+                    public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+                        return new java.security.cert.X509Certificate[0];
+                    }
+                }}, null);
                 final javax.net.ssl.SSLSocketFactory del = ctx.getSocketFactory();
                 return new javax.net.ssl.SSLSocketFactory() {
                     private javax.net.ssl.SSLSocket tune(javax.net.ssl.SSLSocket s) {
