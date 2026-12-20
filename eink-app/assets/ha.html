@@ -5,102 +5,146 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>智能设备</title>
 <style>
-*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;height:100%;overflow:hidden} /* 禁滚动：墨水屏翻页靠点击 */
-.wrap{height:100%;display:flex;flex-direction:column;padding:10px 14px 12px}
-.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000;padding-bottom:8px;flex:none}
-.title{font-size:28px;font-weight:700;letter-spacing:2px}
-.hstat{display:flex;align-items:center;gap:7px}
-.hstat a{font-size:15px;font-weight:700;border:2px solid #000;padding:4px 10px;text-decoration:none;color:#000;background:#fff}
-#list{flex:1 1 auto;overflow:hidden;font-size:0;text-align:left;position:relative}
-/* 统一尺寸卡片：固定高 54px、三列等宽，横纵对齐 */
-.dev{display:inline-block;width:33.333%;vertical-align:top;position:relative;border:2px solid #000;padding:6px 9px;height:54px;text-decoration:none;color:inherit;background:#fff}
-.dev .nm{font-size:13px;font-weight:700;line-height:1.35;word-break:break-word;display:block;padding-right:40px;max-height:36px;overflow:hidden}
-.dev .st{position:absolute;top:5px;right:5px;font-size:12px;font-weight:700;border:2px solid #000;padding:2px 6px;background:#fff;color:#000}
+/* 本页所有尺寸按 WebView 实际视口（device-width=536×724 CSS px，DPR=2）设计，
+   数值=物理像素的一半。墨水屏 1072×1448 物理像素，3×3 九宫格占满。 */
+*{margin:0;padding:0;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;background:#fff;color:#000;font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+/* 顶栏 */
+.hdr{position:fixed;top:0;left:0;right:0;height:39px;line-height:39px;border-bottom:2px solid #000;padding:0 12px;background:#fff;z-index:5}
+.hdr .tt{font-size:17px;font-weight:900;float:left;letter-spacing:1px}
+.hdr .ops{float:right}
+.hdr .ops a{display:inline-block;font-size:11px;font-weight:700;border:2px solid #000;padding:4px 9px;text-decoration:none;color:#000;background:#fff;margin-left:5px}
+/* 设备区：3×3 九宫格 */
+#list{position:fixed;top:42px;bottom:62px;left:0;right:0;padding:4px;font-size:0;overflow:hidden;text-align:left}
+.cell{display:inline-block;width:32.8%;vertical-align:top;padding:3px;box-sizing:border-box;-webkit-box-sizing:border-box} /* border-box：padding 计入宽度，三列不再溢出换行 */
+.dev{display:block;width:100%;height:195px;border:2px solid #000;position:relative;text-decoration:none;color:#000;background:#fff;text-align:center}
+.dev svg{margin-top:29px;width:48px;height:48px;display:inline-block}
+.dev .nm{font-size:12.5px;font-weight:700;line-height:1.3;padding:0 7px;margin-top:15px;max-height:34px;overflow:hidden;white-space:normal}
+.dev .st{position:absolute;left:0;right:0;bottom:14px;font-size:10.5px;font-weight:700}
+.dev .st span{display:inline-block;border:1px solid #000;padding:3px 9px;background:#fff;color:#000}
 .dev.on{background:#000;color:#fff}
-.dev.on .st{border-color:#fff;background:#fff;color:#000}
-.dev.na{border-style:dashed;color:#888}
-.dev.na .st{border-color:#888;color:#888}
-.err{display:inline-block;width:100%;border:2px dashed #000;padding:16px;font-size:16px;line-height:1.6}
-/* 翻页条：常驻占位（visibility 切换），按房间翻页，点击不滑动 */
-.pager{flex:none;display:flex;visibility:hidden;align-items:stretch;gap:8px;margin-top:8px}
-.pager .pgb{flex:1;text-align:center;border:3px solid #000;padding:12px 4px;font-size:18px;font-weight:900;text-decoration:none;color:#000;background:#fff}
-.pager .pgb.off{border-style:dashed;color:#aaa}
-.pager .pginfo{flex:0 0 auto;display:flex;align-items:center;font-size:18px;font-weight:900;padding:0 14px;letter-spacing:1px}
+.dev.on .st span{border-color:#fff;background:#fff;color:#000}
+.dev.na{border-style:dashed;color:#999}
+.dev.na .st span{border-color:#999;color:#999}
+.err{border:2px dashed #000;margin:20px;padding:14px;font-size:11px;line-height:1.7;white-space:normal}
+/* 底部房间 tab 条：一点即跳 */
+.tabs{position:fixed;bottom:0;left:0;right:0;height:59px;border-top:2px solid #000;background:#fff}
+.tabs .pg{position:absolute;top:8px;width:59px;height:32px;line-height:28px;font-size:15px;font-weight:900;border:2px solid #000;text-align:center;text-decoration:none;color:#000;background:#fff}
+.tabs .pg.off{color:#bbb;border-color:#bbb}
+#prev{left:7px}
+#next{right:7px}
+#roombar{position:absolute;left:74px;right:74px;top:0;bottom:0;text-align:center;white-space:nowrap;overflow:hidden}
+#roombar .inner{display:inline-block;vertical-align:middle;padding-top:20px;line-height:1}
+.rt{display:inline-block;font-size:12px;font-weight:700;border:2px solid #000;padding:6px 9px;margin:2px 3px;text-decoration:none;color:#000;background:#fff;white-space:nowrap}
+.rt.act{background:#000;color:#fff}
+.small .rt{font-size:8px;padding:4px 5px;margin:1px}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="hd">
-    <div class="title">智能设备</div>
-    <div class="hstat"><a href="act://hasettings">设置</a><a href="act://back">返回</a></div>
-  </div>
-  <div id="list"><div class="err">正在加载设备…</div></div>
-  <div class="pager" id="pager">
-    <a class="pgb" id="prev">‹ 上一页</a>
-    <div class="pginfo" id="pginfo"></div>
-    <a class="pgb" id="next">下一页 ›</a>
-  </div>
+<div class="hdr"><div class="tt">智能设备</div><div class="ops"><a href="act://hasettings">设置</a><a href="act://back">返回</a></div></div>
+<div id="list"><div class="err">正在加载设备…</div></div>
+<div class="tabs">
+  <a class="pg" id="prev" href="javascript:void(0)">&lsaquo;</a>
+  <div id="roombar"><div class="inner"></div></div>
+  <a class="pg" id="next" href="javascript:void(0)">&rsaquo;</a>
 </div>
-
 <script>
 /*__DEV__*/
-var ROOMS=[], pi=0; // 房间数组（Java 按区域分组推来），pi=当前房间页
-var CARDH=56;       // 统一卡高 54 + 余量
+var ROOMS=[],SEGS=[],ci=0,SEG=9,LOADED=false,waitTimer;
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function card(d,label,on,na){
-  var cls='dev'+(na?' na':(on?' on':''));
-  var act=na?' href="javascript:void(0)"':(' href="act://hatoggle/'+esc(d.id)+'"');
-  return '<a class="'+cls+'"'+act+'><div class="nm">'+esc(d.name)+'</div><div class="st">'+esc(label)+'</div></a>';
+/* 按实体类型给线性图标（纯黑描边，墨水屏清晰） */
+function icon(d){
+  var s='<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">';
+  if(d==='light'){s+='<path d="M24 5a12 12 0 0 0-7 21.6c1.6 1.3 2.2 2.6 2.2 4.4h9.6c0-1.8.6-3.1 2.2-4.4A12 12 0 0 0 24 5z"/><path d="M20 36h8M21 40.5h6"/>';}
+  else if(d==='switch'){s+='<rect x="15" y="21" width="18" height="21" rx="2"/><path d="M19 21v-7M29 21v-7M24 27v6"/>';}
+  else if(d==='climate'){s+='<path d="M24 5v38M7 14.5l34 19M41 14.5l-34 19"/>';}
+  else if(d==='fan'){s+='<circle cx="24" cy="24" r="4"/><path d="M24 19c0-8 3.5-12 8-12 4.5 0 4.5 8.5-8 12zM29 24c8 0 12 3.5 12 8 0 4.5-8.5 4.5-12-8zM24 29c0 8-3.5 12-8 12-4.5 0-4.5-8.5 8-12zM19 24c-8 0-12-3.5-12-8 0-4.5 8.5-4.5 12 8z"/>';}
+  else if(d==='cover'){s+='<rect x="7" y="7" width="34" height="34"/><path d="M24 7v34M7 15h34"/>';}
+  else if(d==='lock'){s+='<rect x="12" y="21" width="24" height="19" rx="2"/><path d="M17 21v-5a7 7 0 0 1 14 0v5"/><circle cx="24" cy="29" r="2.5"/>';}
+  else if(d==='media_player'){s+='<rect x="15" y="5" width="18" height="38" rx="3"/><circle cx="24" cy="33" r="4"/><path d="M19 11h10"/>';}
+  else{s+='<circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="4"/>';}
+  return s+'</svg>';
 }
-function fitPerRoom(){ // 每页可容纳卡片数：可视高 / 统一卡高 × 3 列
-  var box=document.getElementById('list');
-  return Math.max(3, Math.floor(box.clientHeight/CARDH)*3);
+function card(d){
+  var dom=d.id.split('.')[0];
+  var cls='dev'+(d.na?' na':(d.on?' on':''));
+  var act=d.na?' href="javascript:void(0)"':(' href="act://hatoggle/'+esc(d.id)+'"');
+  return '<span class="cell"><a class="'+cls+'"'+act+'>'+icon(dom)
+    +'<div class="nm">'+esc(d.name)+'</div><div class="st"><span>'+esc(d.label)+'</span></div></a></span>';
 }
-var PAGES=[]; // 拆页后的页面数组 [{room, devs, sub, subT}]
-function buildPages(){
-  var fit=fitPerRoom();
-  PAGES=[];
-  for (var i=0;i<ROOMS.length;i++){
-    var d=ROOMS[i].devs||[];
-    var t=Math.max(1,Math.ceil(d.length/fit));
-    for (var k=0;k<t;k++) PAGES.push({room:ROOMS[i].name, devs:d.slice(k*fit,(k+1)*fit), sub:k+1, subT:t});
+/* 房间 → 分段（每段最多 9 个 = 3×3 一屏） */
+function buildSegs(){
+  SEGS=[];
+  for(var r=0;r<ROOMS.length;r++){
+    var devs=ROOMS[r].devs||[];
+    for(var i=0;i<devs.length;i+=SEG){
+      SEGS.push({name:ROOMS[r].name,devs:devs.slice(i,i+SEG),seg:i/SEG+1,segs:Math.ceil(devs.length/SEG)});
+    }
   }
-  if(pi>=PAGES.length) pi=0;
 }
 function render(){
   var box=document.getElementById('list');
-  if(!PAGES.length){ box.innerHTML='<div class="err">正在加载设备…</div>'; pagerHide(); return; }
-  var p=PAGES[pi], h='';
-  for (var i=0;i<p.devs.length;i++) h+=card(p.devs[i], p.devs[i].label, p.devs[i].on, p.devs[i].na);
-  box.innerHTML=(p.devs.length? h : '<div class="err">该房间没有设备</div>');
-  var pager=document.getElementById('pager');
-  pager.style.visibility='visible';
-  document.getElementById('pginfo').textContent=p.room+(p.subT>1? ' '+p.sub+'/'+p.subT : '');
-  document.getElementById('prev').className='pgb'+(pi<=0?' off':'');
-  document.getElementById('next').className='pgb'+(pi>=PAGES.length-1?' off':'');
+  if(!SEGS.length){ box.innerHTML='<div class="err">正在加载设备…</div>'; hideTabs(); return; }
+  if(ci>=SEGS.length) ci=0;
+  var cur=SEGS[ci];
+  var h='';
+  for(var i=0;i<cur.devs.length;i++) h+=card(cur.devs[i]);
+  for(;i<SEG;i++) h+='<span class="cell"></span>'; /* 补空格子，三行永远整齐 */
+  box.innerHTML=h;
+  renderTabs(cur);
 }
-function pagerHide(){ document.getElementById('pager').style.visibility='hidden'; }
-document.getElementById('prev').onclick=function(){ if(pi>0){ pi--; render(); } };
-document.getElementById('next').onclick=function(){ if(pi<PAGES.length-1){ pi++; render(); } };
+function renderTabs(cur){
+  var bar=document.getElementById('roombar').firstChild;
+  var starts={},names=[];
+  for(var i=0;i<SEGS.length;i++){
+    if(SEGS[i].seg===1){ names.push(SEGS[i].name); starts[SEGS[i].name]=i; }
+  }
+  bar.className=names.length>5?'inner small':'inner';
+  var h='';
+  for(i=0;i<names.length;i++){
+    var n=names[i],act=(cur.name===n);
+    var label=n;
+    if(act&&cur.segs>1) label=n+' · '+cur.seg+'/'+cur.segs;
+    h+='<a class="rt'+(act?' act':'')+'" data-i="'+starts[n]+'">'+esc(label)+'</a>';
+  }
+  bar.innerHTML=h;
+  var as=bar.getElementsByTagName('a');
+  for(i=0;i<as.length;i++){
+    (function(idx){ as[i].onclick=function(){ ci=idx; render(); }; })(parseInt(as[i].getAttribute('data-i'),10));
+  }
+  var p=document.getElementById('prev'),nx=document.getElementById('next');
+  p.style.visibility=nx.style.visibility='visible';
+  p.className='pg'+(cur.seg<=1?' off':'');
+  nx.className='pg'+(cur.seg>=cur.segs?' off':'');
+}
+function hideTabs(){
+  document.getElementById('prev').style.visibility='hidden';
+  document.getElementById('next').style.visibility='hidden';
+}
+document.getElementById('prev').onclick=function(){
+  if(ci>0&&SEGS[ci]&&SEGS[ci].seg>1){ ci--; render(); }
+};
+document.getElementById('next').onclick=function(){
+  if(ci<SEGS.length-1&&SEGS[ci]&&SEGS[ci].seg<SEGS[ci].segs){ ci++; render(); }
+};
 /* Java 侧按房间分组后回推（异步，页面先出"正在加载"） */
 window.setRooms=function(json){
   LOADED=true;
   try{ ROOMS=JSON.parse(json); }catch(e){ ROOMS=[]; }
-  pi=0; buildPages(); render();
+  buildSegs(); ci=0; render();
 };
 window.devError=function(msg){
   LOADED=true;
-  document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)+'<br>点右上角「设置」检查地址与令牌</div>';
-  pagerHide();
+  document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)
+    +'<br><br>若反复出现：等设备 WiFi 连上后再进；或点右上角「设置」检查地址与令牌</div>';
+  hideTabs();
 };
-/* 保险：25 秒无任何进展（回调丢失/网络异常挂起）给出可操作的提示；重试时计时器顺延 */
-var LOADED=false, waitTimer;
+/* 保险：25 秒无进展给出可操作提示；重试时计时器顺延 */
 function armTimeout(){
   clearTimeout(waitTimer);
   waitTimer=setTimeout(function(){
     if(LOADED) return;
-    document.getElementById('list').innerHTML='<div class="err">加载超时：HA 未响应<br>点右上角「返回」后重新进设备页再试一次</div>';
+    document.getElementById('list').innerHTML='<div class="err">加载超时：HA 未响应<br><br>点右上角「返回」后重新进设备页再试一次</div>';
   },25000);
 }
 armTimeout();

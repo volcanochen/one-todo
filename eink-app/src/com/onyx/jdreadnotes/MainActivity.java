@@ -356,12 +356,12 @@ public class MainActivity extends Activity {
     }
 
     /** 拉 HA 实体 → 按房间（HA 区域）分组（在线在前、离线在后）→ 房间数组回推给页面分页渲染。
-     *  网络失败自动重试 3 次（间隔 5s）：休眠唤醒后 WiFi 重连要十几秒，直接报错体验差 */
+     *  网络失败自动重试 5 次（间隔 5s，约 30s）：休眠唤醒后 WiFi 重连可能要几十秒 */
     private void refreshDevices() {
         final int gen = haGen; // 代次防护：重进设备页后，旧的重试链作废
         new Thread(new Runnable() { public void run() {
             Throwable lastErr = null;
-            for (int attempt = 0; attempt < 3; attempt++) {
+            for (int attempt = 0; attempt < 5; attempt++) {
                 try {
                     java.util.List<HaEntity> list = haClient.fetchStates();
                     synchronized (MainActivity.this) { lastDevices = list; }
@@ -404,13 +404,14 @@ public class MainActivity extends Activity {
                         pg.put("devs", ds);
                         arr.put(pg);
                     }
+                    if (gen != haGen) return; // 用户已重进设备页，本轮结果作废（防旧数据覆盖新页面）
                     pushDevicesJs("window.setRooms&&window.setRooms(" + jsStr(arr.toString()) + ")");
                     return; // 成功即结束重试链
                 } catch (Throwable e) {
                     lastErr = e;
                     if (gen != haGen) return; // 用户已重进设备页，本轮作废
-                    if (attempt < 2) {
-                        pushDevicesJs("window.devWait&&window.devWait(" + jsStr("网络未就绪，5 秒后自动重试 (" + (attempt + 2) + "/3)…") + ")");
+                    if (attempt < 4) {
+                        pushDevicesJs("window.devWait&&window.devWait(" + jsStr("网络未就绪，5 秒后自动重试 (" + (attempt + 2) + "/5)…") + ")");
                         try { Thread.sleep(5000); } catch (InterruptedException ie) { return; }
                         if (gen != haGen) return;
                     }
