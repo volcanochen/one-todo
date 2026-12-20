@@ -29,6 +29,11 @@ public class MainActivity extends Activity {
     private Handler ui = new Handler(Looper.getMainLooper());
     private String htmlTemplate;
     private String haTemplate;
+    /** 设备页竞态防护：页面加载完成前，HA 回调消息先缓冲在 pendingHaJs */
+    private boolean haPageReady = false;
+    private String pendingHaJs = null;
+    /** 设备页代次：每次 showDevices 自增，旧的重试链据此作废 */
+    private int haGen = 0;
     private String haSettingsTemplate;
     private String tab = "todo";
     private String lastData = null;
@@ -85,6 +90,16 @@ public class MainActivity extends Activity {
             }
             @Override
             public void onPageFinished(WebView v, String url) {
+                // 设备页：标记就绪并冲积压消息（修复竞态：HA 回调早于页面加载完成时
+                // evaluateJavascript 落在旧页面上下文里被静默丢弃 → "正在加载"永不结束）
+                if (showingDevices) {
+                    haPageReady = true;
+                    if (pendingHaJs != null) {
+                        web.evaluateJavascript(pendingHaJs, null);
+                        pendingHaJs = null;
+                    }
+                    return;
+                }
                 // 页面真正渲染完成后：推电量
                 if (batteryPct >= 0) {
                     web.evaluateJavascript("window.setBattery&&window.setBattery(" + batteryPct + ")", null);
@@ -333,60 +348,75 @@ public class MainActivity extends Activity {
     /** 打开设备页：先加载静态骨架（含"正在加载"），再异步拉 HA 实体回推渲染 */
     private void showDevices() {
         showingDevices = true;
+        haPageReady = false; // 新页面加载完成前，HA 回调一律先进缓冲
+        haGen++;             // 作废旧的拉取/重试链
         String page = haTemplate.replace("/*__DEV__*/", "var __DEV__='[]';");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
         refreshDevices();
     }
 
-    /** 拉 HA 实体 → 按房间（HA 区域）分组（在线在前、离线在后）→ 房间数组回推给页面分页渲染 */
+    /** 拉 HA 实体 → 按房间（HA 区域）分组（在线在前、离线在后）→ 房间数组回推给页面分页渲染。
+     *  网络失败自动重试 3 次（间隔 5s）：休眠唤醒后 WiFi 重连要十几秒，直接报错体验差 */
     private void refreshDevices() {
+        final int gen = haGen; // 代次防护：重进设备页后，旧的重试链作废
         new Thread(new Runnable() { public void run() {
-            try {
-                java.util.List<HaEntity> list = haClient.fetchStates();
-                synchronized (MainActivity.this) { lastDevices = list; }
-                java.util.Collections.sort(list, new java.util.Comparator<HaEntity>() {
-                    public int compare(HaEntity a, HaEntity b) {
-                        boolean na = a.isUnavailable(), nb = b.isUnavailable();
-                        if (na != nb) return na ? 1 : -1; // 可用的在前
-                        return 0; // 其余保持 HA 原序
+            Throwable lastErr = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                try {
+                    java.util.List<HaEntity> list = haClient.fetchStates();
+                    synchronized (MainActivity.this) { lastDevices = list; }
+                    java.util.Collections.sort(list, new java.util.Comparator<HaEntity>() {
+                        public int compare(HaEntity a, HaEntity b) {
+                            boolean na = a.isUnavailable(), nb = b.isUnavailable();
+                            if (na != nb) return na ? 1 : -1; // 可用的在前
+                            return 0; // 其余保持 HA 原序
+                        }
+                    });
+                    // 房间归属：优先 HA 区域注册表，失败则按名称关键词猜，猜不出进"其他"
+                    java.util.HashMap<String, String> roomOf = null;
+                    try { roomOf = haClient.fetchRoomMap(); } catch (Throwable ignore) {}
+                    java.util.LinkedHashMap<String, java.util.List<HaEntity>> rooms =
+                            new java.util.LinkedHashMap<String, java.util.List<HaEntity>>();
+                    java.util.List<HaEntity> other = new java.util.ArrayList<HaEntity>();
+                    for (HaEntity e : list) {
+                        String r = (roomOf != null) ? roomOf.get(e.id) : null;
+                        if (r == null || r.length() == 0) r = roomFromName(e.name);
+                        if (r.length() == 0) { other.add(e); continue; }
+                        java.util.List<HaEntity> l = rooms.get(r);
+                        if (l == null) { l = new java.util.ArrayList<HaEntity>(); rooms.put(r, l); }
+                        l.add(e);
                     }
-                });
-                // 房间归属：优先 HA 区域注册表，失败则按名称关键词猜，猜不出进"其他"
-                java.util.HashMap<String, String> roomOf = null;
-                try { roomOf = haClient.fetchRoomMap(); } catch (Throwable ignore) {}
-                java.util.LinkedHashMap<String, java.util.List<HaEntity>> rooms =
-                        new java.util.LinkedHashMap<String, java.util.List<HaEntity>>();
-                java.util.List<HaEntity> other = new java.util.ArrayList<HaEntity>();
-                for (HaEntity e : list) {
-                    String r = (roomOf != null) ? roomOf.get(e.id) : null;
-                    if (r == null || r.length() == 0) r = roomFromName(e.name);
-                    if (r.length() == 0) { other.add(e); continue; }
-                    java.util.List<HaEntity> l = rooms.get(r);
-                    if (l == null) { l = new java.util.ArrayList<HaEntity>(); rooms.put(r, l); }
-                    l.add(e);
-                }
-                if (!other.isEmpty()) rooms.put("其他", other);
-                org.json.JSONArray arr = new org.json.JSONArray();
-                for (java.util.Map.Entry<String, java.util.List<HaEntity>> en : rooms.entrySet()) {
-                    org.json.JSONObject pg = new org.json.JSONObject();
-                    pg.put("name", en.getKey());
-                    org.json.JSONArray ds = new org.json.JSONArray();
-                    for (HaEntity e : en.getValue()) {
-                        org.json.JSONObject o = new org.json.JSONObject();
-                        o.put("id", e.id);
-                        o.put("name", e.name);
-                        o.put("label", e.stateLabel());
-                        o.put("on", e.isOn());
-                        o.put("na", e.isUnavailable());
-                        ds.put(o);
+                    if (!other.isEmpty()) rooms.put("其他", other);
+                    org.json.JSONArray arr = new org.json.JSONArray();
+                    for (java.util.Map.Entry<String, java.util.List<HaEntity>> en : rooms.entrySet()) {
+                        org.json.JSONObject pg = new org.json.JSONObject();
+                        pg.put("name", en.getKey());
+                        org.json.JSONArray ds = new org.json.JSONArray();
+                        for (HaEntity e : en.getValue()) {
+                            org.json.JSONObject o = new org.json.JSONObject();
+                            o.put("id", e.id);
+                            o.put("name", e.name);
+                            o.put("label", e.stateLabel());
+                            o.put("on", e.isOn());
+                            o.put("na", e.isUnavailable());
+                            ds.put(o);
+                        }
+                        pg.put("devs", ds);
+                        arr.put(pg);
                     }
-                    pg.put("devs", ds);
-                    arr.put(pg);
+                    pushDevicesJs("window.setRooms&&window.setRooms(" + jsStr(arr.toString()) + ")");
+                    return; // 成功即结束重试链
+                } catch (Throwable e) {
+                    lastErr = e;
+                    if (gen != haGen) return; // 用户已重进设备页，本轮作废
+                    if (attempt < 2) {
+                        pushDevicesJs("window.devWait&&window.devWait(" + jsStr("网络未就绪，5 秒后自动重试 (" + (attempt + 2) + "/3)…") + ")");
+                        try { Thread.sleep(5000); } catch (InterruptedException ie) { return; }
+                        if (gen != haGen) return;
+                    }
                 }
-                pushDevicesJs("window.setRooms&&window.setRooms(" + jsStr(arr.toString()) + ")");
-            } catch (Throwable e) {
-                pushDevicesJs("window.devError&&window.devError(" + jsStr(String.valueOf(e.getMessage())) + ")");
             }
+            pushDevicesJs("window.devError&&window.devError(" + jsStr(String.valueOf(lastErr == null ? "未知错误" : lastErr.getMessage())) + ")");
         }}, "ha-fetch").start();
     }
 
@@ -401,7 +431,10 @@ public class MainActivity extends Activity {
     }
 
     private void pushDevicesJs(final String js) {
-        ui.post(new Runnable() { public void run() { web.evaluateJavascript(js, null); } });
+        ui.post(new Runnable() { public void run() {
+            if (!haPageReady) { pendingHaJs = js; return; } // 页面未就绪：缓冲，onPageFinished 统一注入
+            web.evaluateJavascript(js, null);
+        }});
     }
 
     /** 点击设备：调 HA 服务（cover/lock 的动作随状态在 HaEntity 里已定好），完成后刷新状态 */

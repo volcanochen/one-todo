@@ -85,12 +85,30 @@ document.getElementById('prev').onclick=function(){ if(pi>0){ pi--; render(); } 
 document.getElementById('next').onclick=function(){ if(pi<PAGES.length-1){ pi++; render(); } };
 /* Java 侧按房间分组后回推（异步，页面先出"正在加载"） */
 window.setRooms=function(json){
+  LOADED=true;
   try{ ROOMS=JSON.parse(json); }catch(e){ ROOMS=[]; }
   pi=0; buildPages(); render();
 };
 window.devError=function(msg){
+  LOADED=true;
   document.getElementById('list').innerHTML='<div class="err">加载失败：'+esc(msg)+'<br>点右上角「设置」检查地址与令牌</div>';
   pagerHide();
+};
+/* 保险：25 秒无任何进展（回调丢失/网络异常挂起）给出可操作的提示；重试时计时器顺延 */
+var LOADED=false, waitTimer;
+function armTimeout(){
+  clearTimeout(waitTimer);
+  waitTimer=setTimeout(function(){
+    if(LOADED) return;
+    document.getElementById('list').innerHTML='<div class="err">加载超时：HA 未响应<br>点右上角「返回」后重新进设备页再试一次</div>';
+  },25000);
+}
+armTimeout();
+/* Java 侧重试链的进度提示（期间超时计时顺延） */
+window.devWait=function(msg){
+  if(LOADED) return;
+  armTimeout();
+  document.getElementById('list').innerHTML='<div class="err">'+esc(msg)+'</div>';
 };
 render();
 </script>
