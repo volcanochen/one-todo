@@ -20,6 +20,7 @@
       "main.js",
       "preload.js",
       "icon.png",
+      "build/**",
       "renderer/**",
       "node_modules/koffi/**"
     ],

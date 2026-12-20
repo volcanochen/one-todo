@@ -43,7 +43,7 @@ function createMain() {
     width: 980, height: 760, minWidth: 760, minHeight: 560,
     title: 'One Todo 桌面版',
     autoHideMenuBar: true, backgroundColor: '#f3f4f6',
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
