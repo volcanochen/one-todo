@@ -15,7 +15,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#fff;color:#000;font
 .hdr .ops{float:right}
 .hdr .ops a{display:inline-block;font-size:11px;font-weight:700;border:2px solid #000;padding:4px 9px;text-decoration:none;color:#000;background:#fff;margin-left:5px}
 /* 设备区：3×3 九宫格 */
-#list{position:fixed;top:42px;bottom:62px;left:0;right:0;padding:4px;font-size:0;overflow:hidden;text-align:left}
+#list{position:fixed;top:42px;bottom:76px;left:0;right:0;padding:4px;font-size:0;overflow:hidden;text-align:left}
 .cell{display:inline-block;width:32.8%;vertical-align:top;padding:3px;box-sizing:border-box;-webkit-box-sizing:border-box} /* border-box：padding 计入宽度，三列不再溢出换行 */
 .dev{display:block;width:100%;height:195px;border:2px solid #000;position:relative;text-decoration:none;color:#000;background:#fff;text-align:center}
 .dev svg{margin-top:29px;width:48px;height:48px;display:inline-block}
@@ -27,17 +27,17 @@ html,body{width:100%;height:100%;overflow:hidden;background:#fff;color:#000;font
 .dev.na{border-style:dashed;color:#999}
 .dev.na .st span{border-color:#999;color:#999}
 .err{border:2px dashed #000;margin:20px;padding:14px;font-size:11px;line-height:1.7;white-space:normal}
-/* 底部房间 tab 条：一点即跳 */
-.tabs{position:fixed;bottom:0;left:0;right:0;height:59px;border-top:2px solid #000;background:#fff}
-.tabs .pg{position:absolute;top:8px;width:59px;height:32px;line-height:28px;font-size:15px;font-weight:900;border:2px solid #000;text-align:center;text-decoration:none;color:#000;background:#fff}
+/* 底部房间 tab 条：一点即跳。字号用户要求大（12px 太小 → 20px CSS ≈ 40px 物理） */
+.tabs{position:fixed;bottom:0;left:0;right:0;height:72px;border-top:2px solid #000;background:#fff}
+.tabs .pg{position:absolute;top:10px;width:64px;height:46px;line-height:42px;font-size:24px;font-weight:900;border:2px solid #000;text-align:center;text-decoration:none;color:#000;background:#fff}
 .tabs .pg.off{color:#bbb;border-color:#bbb}
 #prev{left:7px}
 #next{right:7px}
-#roombar{position:absolute;left:74px;right:74px;top:0;bottom:0;text-align:center;white-space:nowrap;overflow:hidden}
+#roombar{position:absolute;left:82px;right:82px;top:0;bottom:0;text-align:center;white-space:nowrap;overflow:hidden}
 #roombar .inner{display:inline-block;vertical-align:middle;padding-top:20px;line-height:1}
-.rt{display:inline-block;font-size:12px;font-weight:700;border:2px solid #000;padding:6px 9px;margin:2px 3px;text-decoration:none;color:#000;background:#fff;white-space:nowrap}
+.rt{display:inline-block;font-size:20px;font-weight:700;border:2px solid #000;padding:10px 14px;margin:2px 4px;text-decoration:none;color:#000;background:#fff;white-space:nowrap}
 .rt.act{background:#000;color:#fff}
-.small .rt{font-size:8px;padding:4px 5px;margin:1px}
+.small .rt{font-size:14px;padding:8px 10px;margin:2px 3px}
 </style>
 </head>
 <body>
