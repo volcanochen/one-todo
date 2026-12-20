@@ -16,7 +16,7 @@
 | `windows/` | Windows 轻量版：拖拽文字/文件到窗口即发送，双击 `发到one-todo.bat` 启动 |
 | `winapp/` | Windows 正式桌面版（Electron，NSIS 安装包）：任务板 + 托盘 + 开机自启；**投放条**平时隐藏，从任意应用选中文本拖向屏幕边缘（右缘/左缘/顶部居中，可在设置里选）时自动出现，松手即发送 |
 | `android-app/` | Android 客户端：注册系统分享目标，任意 App 点「分享 → 发到 one-todo」即可添加；内置任务板 |
-| `eink-app/` | JDRead 墨水屏阅读器客户端：屏幕常显任务板，点击可完成/扔垃圾桶；息屏后显示待机快照+桌面时钟；**智能设备控制**：内置 Home Assistant 控制页，点按即控米家设备 |
+| `eink-app/` | JDRead 墨水屏阅读器客户端：屏幕常显任务板，点击可完成/扔垃圾桶；息屏后显示待机快照+桌面时钟；**智能设备控制**：Home Assistant 双端点（外网隧道默认 + 在家自动切内网），点按即控米家设备 |
 | `docs/` | 各端界面截图（README 预览图） |
 
 > 每个子目录有自己的 README.md，介绍该端的文件结构、构建与使用细节。
@@ -78,7 +78,15 @@ JDRead 息屏后不黑屏——应用把当前画面写成固件待机图，息�
 
 ## 智能设备控制（eink-app 特性）
 
-墨水屏任务板标题栏点「设」进入设备页：拉取家庭 Home Assistant（Docker 本机部署 + Xiaomi Miot Auto 集成）的全部可控实体（light / switch / fan / cover / lock / climate / scene / script…），**点一下即控制真实米家设备**，完成后自动刷新状态；cover/lock 动作随当前状态切换，离线实体排最后且置灰。HA 地址与长期令牌内置在 `eink-app/src/.../MainActivity.java`（仅限家庭可信局域网 http）。设备页期间息屏截图跳过，待机图保持 todo 看板。
+todo 页底部时钟右侧「房子」图标进入设备页：**按房间（HA 区域）分页的 3×3 九宫格**，三列卡片横纵对齐，底部房间 tab 一点即跳（超 9 个设备自动分段，墨水屏不滑动）；拉取家庭 Home Assistant（Docker 本机部署 + Xiaomi Miot Auto 集成）的全部可控实体（light / switch / fan / cover / lock / climate…），**点一下即控制真实米家设备**，完成后自动刷新状态；离线实体置灰不可点。设备页期间息屏截图跳过，待机图保持 todo 看板。
+
+**双端点自动切换**：默认走外网隧道 `https://smarthome-tunnel.app.workbuddy.host`（自建 TCP-over-WS 反向隧道，agent 跑在 NAS；每个请求自动拼 sharecode 过平台门禁）；进入设备页时 800ms 快速探测内网 HA 地址，通了（在家）自动切内网直连，请求失败也会自动换线重试。
+
+**令牌零配置**：app 里不配置任何 HA 令牌，统一由 NAS 上的 agent 发放——在家走 `http://{NAS}:{agent端口}/token`（agent 的 LAN 令牌服务），在外经隧道 `/__agent__/ha-token?sharecode=…`；令牌获取后缓存，收到 401 自动重取（agent 换令牌/换 HA 实例免重装）。外网请求不带凭据（agent 在内网侧注入令牌，平台边缘会覆盖客户端 Authorization 头）。
+
+**设备页右上角「设置」可配 4 项**：内网 HA 地址 / 外网隧道地址 / 分享码 / agent 令牌端口（默认 8125），保存即回设备页测试。
+
+兼容性要点：Android 4.4 默认不开 TLSv1.2（需显式启用），且系统信任库太老不认现代 CA（外网 https 需放宽证书校验——外网请求不带凭据，风险可控）。
 
 ## 架构
 
