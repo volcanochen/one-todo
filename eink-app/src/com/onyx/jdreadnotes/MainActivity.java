@@ -355,11 +355,33 @@ public class MainActivity extends Activity {
         refreshDevices();
     }
 
+    /** WiFi 是否已连接（API 19 用 NetworkInfo，无新 API 依赖） */
+    private boolean isNetworkUp() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (Throwable e) { return true; } // 查不到就别拦，让正常流程去报错
+    }
+
     /** 拉 HA 实体 → 按房间（HA 区域）分组（在线在前、离线在后）→ 房间数组回推给页面分页渲染。
-     *  网络失败自动重试 5 次（间隔 5s，约 30s）：休眠唤醒后 WiFi 重连可能要几十秒 */
+     *  先等 WiFi 连上（解锁后重连要 10-40 秒，ENETUNREACH 秒失败，干重试没意义），再拉数据；
+     *  拉取失败仍有 5×5s 重试兜底 */
     private void refreshDevices() {
         final int gen = haGen; // 代次防护：重进设备页后，旧的重试链作废
         new Thread(new Runnable() { public void run() {
+            // 阶段一：等 WiFi 连接，最多 45 秒（15×3s）
+            for (int i = 0; i < 15 && !isNetworkUp(); i++) {
+                if (gen != haGen) return;
+                pushDevicesJs("window.devWait&&window.devWait(" + jsStr("等待设备 WiFi 连接… (" + (i + 1) + "/15)") + ")");
+                try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
+            }
+            if (gen != haGen) return;
+            if (!isNetworkUp()) {
+                pushDevicesJs("window.devError&&window.devError(" + jsStr("WiFi 一直没连上：请检查设备网络后，点右上角「返回」再进设备页") + ")");
+                return;
+            }
             Throwable lastErr = null;
             for (int attempt = 0; attempt < 5; attempt++) {
                 try {
@@ -441,6 +463,10 @@ public class MainActivity extends Activity {
     /** 点击设备：调 HA 服务（cover/lock 的动作随状态在 HaEntity 里已定好），完成后刷新状态 */
     private void toggleDevice(final String id) {
         new Thread(new Runnable() { public void run() {
+            if (!isNetworkUp()) {
+                pushDevicesJs("window.devError&&window.devError(" + jsStr("WiFi 未连接，等设备联网后再点设备（点右上角「返回」再进即可刷新）") + ")");
+                return;
+            }
             HaEntity target = null;
             synchronized (MainActivity.this) {
                 for (HaEntity e : lastDevices) { if (e.id.equals(id)) { target = e; break; } }
@@ -450,7 +476,12 @@ public class MainActivity extends Activity {
                 haClient.callService(target);
                 refreshDevices(); // 重新拉状态，按钮状态以 HA 为准
             } catch (Throwable e) {
-                pushDevicesJs("window.devError&&window.devError(" + jsStr("控制失败：" + e.getMessage()) + ")");
+                String m = String.valueOf(e.getMessage());
+                boolean offline = m.contains("ENETUNREACH") || m.contains("EHOSTUNREACH")
+                        || m.contains("failed to connect") || m.contains("Network is unreachable");
+                pushDevicesJs("window.devError&&window.devError(" + jsStr(offline
+                        ? "WiFi 断了，等设备联网后点右上角「返回」再进设备页"
+                        : "控制失败：" + m) + ")");
             }
         }}, "ha-toggle").start();
     }
@@ -550,6 +581,13 @@ public class MainActivity extends Activity {
                             releaseSleepCaptureLocks(); // 万一截图流程被异常中断，亮屏时兜底释放
                             // 唤醒立即拉一次云端，避免亮屏后最长 30 秒才看到新任务
                             if (sync != null) sync.syncOnce();
+                            // 解锁后一律回 todo 页：若息屏前停在设备页，残影会被当成真页面点按，
+                            // 而 WiFi 重连前点设备必然 ENETUNREACH 报错
+                            if (showingDevices) {
+                                showingDevices = false;
+                                lastData = null; // 强制重绘
+                                ui.post(new Runnable() { public void run() { renderPage(); } });
+                            }
                             // 固件唤醒时会自动把 JDRead 主页（带密码的 ExternalActivity）拉到前台，
                             // 延迟 800ms 把 one-todo 拉回最前，盖过密码页 → 唤醒直接进 one-todo
                             ui.postDelayed(new Runnable() {
