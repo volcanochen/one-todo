@@ -58,9 +58,36 @@ public class HaClient {
         }
     }
 
-    /** GET /api/config/entity_registry + area_registry → 实体 id → 房间名（HA 里配置的区域）。
+    /** 实体 id → 房间名（HA 里配置的区域）。
+     *  新版 HA 已移除 /api/config/entity_registry / area_registry（404），
+     *  首选 POST /api/template 用 Jinja 的 area_entities() 直接要映射；旧端点仅作回退。
      *  失败抛异常，调用方自行回退到按名称猜房间 */
     public java.util.HashMap<String, String> fetchRoomMap() throws Exception {
+        // 方案一：/api/template 渲染 "§房间§实体1,实体2,§房间§…"，一次拿全。
+        // 注意 HA 渲染模板会吞掉换行（trim_blocks），不能用 \n 分隔，必须显式分隔符
+        try {
+            String tpl = "{% for a in areas() %}§{{ area_name(a) }}§{% for e in area_entities(a) %}{{ e }},{% endfor %}{% endfor %}";
+            JSONObject body = new JSONObject();
+            body.put("template", tpl);
+            String resp = postJson("/api/template", body.toString());
+            java.util.HashMap<String, String> out = new java.util.HashMap<String, String>();
+            String[] parts = resp.split("§");
+            for (int i = 1; i + 1 < parts.length; i += 2) {
+                String room = parts[i].trim();
+                if (room.length() == 0) continue;
+                for (String eid : parts[i + 1].split(",")) {
+                    eid = eid.trim();
+                    if (eid.length() > 0) out.put(eid, room);
+                }
+            }
+            if (!out.isEmpty()) {
+                android.util.Log.i("todo-ha", "roommap via /api/template, entries=" + out.size());
+                return out;
+            }
+        } catch (Throwable e) {
+            android.util.Log.i("todo-ha", "template roommap failed: " + e);
+        }
+        // 方案二（旧版 HA）：registry 两个端点
         JSONArray ents = new JSONArray(getJson("/api/config/entity_registry"));
         java.util.HashMap<String, String> areaOf = new java.util.HashMap<String, String>();
         for (int i = 0; i < ents.length(); i++) {
@@ -79,6 +106,7 @@ public class HaClient {
             String n = nameOf.get(en.getValue());
             if (n != null && n.length() > 0) out.put(en.getKey(), n);
         }
+        android.util.Log.i("todo-ha", "roommap via registry, entries=" + out.size());
         return out;
     }
 
@@ -87,6 +115,24 @@ public class HaClient {
         HttpURLConnection conn = null;
         try {
             conn = open(baseUrl + path, "GET");
+            check(conn);
+            return readAll(conn.getInputStream());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** POST JSON body，返回响应文本（/api/template 用） */
+    private String postJson(String path, String jsonBody) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = open(baseUrl + path, "POST");
+            conn.setDoOutput(true);
+            byte[] bytes = jsonBody.getBytes("UTF-8");
+            OutputStream os = conn.getOutputStream();
+            os.write(bytes);
+            os.flush();
+            os.close();
             check(conn);
             return readAll(conn.getInputStream());
         } finally {

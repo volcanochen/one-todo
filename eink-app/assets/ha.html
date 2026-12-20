@@ -131,7 +131,22 @@ document.getElementById('next').onclick=function(){
 window.setRooms=function(json){
   LOADED=true;
   try{ ROOMS=JSON.parse(json); }catch(e){ ROOMS=[]; }
-  buildSegs(); ci=0; render();
+  /* 刷新后保持当前位置：点设备会触发重拉数据，不能跳回第一个房间 */
+  var cur=SEGS.length?SEGS[ci]:null, cn=cur?cur.name:null, cs=cur?cur.seg:1;
+  buildSegs();
+  ci=0;
+  if(cn){
+    var exact=-1,lastSame=-1;
+    for(var i=0;i<SEGS.length;i++){
+      if(SEGS[i].name===cn){
+        lastSame=i;
+        if(SEGS[i].seg===cs){ exact=i; break; }
+      }
+    }
+    if(exact>=0) ci=exact;
+    else if(lastSame>=0) ci=lastSame; /* 房间还在但段数变了：停在它的最后一段 */
+  }
+  render();
 };
 window.devError=function(msg){
   LOADED=true;
