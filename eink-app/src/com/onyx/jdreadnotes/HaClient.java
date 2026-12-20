@@ -22,34 +22,37 @@ import org.json.JSONObject;
  *  - 外网：WorkBuddy 隧道 https://smarthome-tunnel.app.workbuddy.host，
  *    平台门禁要求每个请求带 sharecode（这里自动拼到 query）。
  *    注意平台边缘会把 Authorization 头覆盖成平台会话令牌，外网请求
- *    带不带 HA 令牌都一样 —— 令牌注入由 NAS 上的 agent 1.0.4 完成。
+ *    带不带 HA 令牌都一样 —— 令牌注入由 NAS 上的 agent 完成。
  *  - 内网：http://192.168.50.2:8123 直连，需要 Bearer 令牌。
  *  - 选择逻辑（参考 client-access.html 方案）：默认外网；800ms 快速探测
  *    内网 /manifest.json，通了（在家）切内网直连；探测结果缓存 60 秒；
  *    请求发生网络层失败（IOException）时立即切换线路重试一次。
+ *
+ * 令牌统一由 agent 发放（app 端零配置）：
+ *  - 在家：GET http://{内网HA主机}:8125/token（agent 的 LAN 令牌服务）
+ *  - 在外：GET {外网隧道}/__agent__/ha-token?sharecode=...（平台门禁保护）
+ *  惰性获取并缓存；收到 401 时清缓存重取再试一次。
  */
 public class HaClient {
+
+    private static final int AGENT_TOKEN_PORT = 8125;
 
     private final String intBase;   // 内网 HA 直连地址
     private final String extBase;   // 外网隧道地址（空串 = 停用外网）
     private final String sharecode; // WorkBuddy 平台门禁分享码
-    private final String token;
+
+    /** 从 agent 取到的 HA 令牌（惰性获取并缓存，401 时清空重取） */
+    private volatile String agToken;
 
     /** 当前选定的线路与选定时间（探测结果缓存，避免每次请求都探测） */
     private volatile String curBase;
     private volatile long curAt;
     private static final long REPROBE_MS = 60000;
 
-    public HaClient(String internalUrl, String externalUrl, String sharecode, String token) {
+    public HaClient(String internalUrl, String externalUrl, String sharecode) {
         this.intBase = normalize(internalUrl);
         this.extBase = normalize(externalUrl);
         this.sharecode = sharecode == null ? "" : sharecode.trim();
-        this.token = token == null ? "" : token.trim();
-    }
-
-    /** 兼容旧构造：只有内网地址 */
-    public HaClient(String internalUrl, String token) {
-        this(internalUrl, "", "", token);
     }
 
     private static String normalize(String s) {
@@ -105,13 +108,14 @@ public class HaClient {
 
     /**
      * 统一执行入口：按当前线路请求；网络层失败（IOException，如内网不可达、
-     * 外网超时）立即切到另一条线路重试一次。HTTP 4xx/5xx 属于服务端应答
-     * （令牌错误、实体不存在等），换线路也没用，直接抛给调用方。
+     * 外网超时）立即切到另一条线路重试一次；401 令牌无效时清缓存重取令牌
+     * 再试一次（换 HA 实例/agent 换令牌后无需重装 app）。
+     * HTTP 4xx/5xx 其他错误属于服务端应答（实体不存在等），直接抛给调用方。
      */
     private String exec(String path, String method, byte[] body) throws Exception {
         String b = base();
         try {
-            return doExec(withGate(b, path), method, body);
+            return doExec(withGate(b, path), method, body, b.equals(intBase));
         } catch (IOException e) {
             String alt = b.equals(intBase) ? extBase : intBase;
             if (alt.length() == 0) throw e;
@@ -119,7 +123,14 @@ public class HaClient {
             curBase = alt;
             curAt = System.currentTimeMillis();
             android.util.Log.i("todo-ha", "line " + b + " failed(" + e + "), fallback -> " + alt);
-            return doExec(withGate(alt, path), method, body);
+            return doExec(withGate(alt, path), method, body, alt.equals(intBase));
+        } catch (Exception e) {
+            if (agToken != null && String.valueOf(e.getMessage()).contains("令牌无效")) {
+                agToken = null;
+                android.util.Log.i("todo-ha", "401, refetch token from agent and retry once");
+                return doExec(withGate(b, path), method, body, b.equals(intBase));
+            }
+            throw e;
         }
     }
 
@@ -207,10 +218,10 @@ public class HaClient {
 
     /* ---------- 底层 HTTP ---------- */
 
-    private String doExec(String urlStr, String method, byte[] body) throws Exception {
+    private String doExec(String urlStr, String method, byte[] body, boolean withAuth) throws Exception {
         HttpURLConnection conn = null;
         try {
-            conn = open(urlStr, method);
+            conn = open(urlStr, method, withAuth);
             if (body != null) {
                 conn.setDoOutput(true);
                 OutputStream os = conn.getOutputStream();
@@ -225,14 +236,17 @@ public class HaClient {
         }
     }
 
-    private HttpURLConnection open(String urlStr, String method) throws IOException {
+    private HttpURLConnection open(String urlStr, String method, boolean withAuth) throws IOException {
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod(method);
         conn.setConnectTimeout(8000);
         conn.setReadTimeout(12000);
         conn.setUseCaches(false);
-        conn.setRequestProperty("Authorization", "Bearer " + token);
+        if (withAuth) {
+            // 只有内网直连需要带令牌（外网由 NAS agent 在内网侧注入）
+            conn.setRequestProperty("Authorization", "Bearer " + agentToken());
+        }
         conn.setRequestProperty("Accept", "application/json");
         if ("POST".equals(method)) {
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
@@ -243,6 +257,58 @@ public class HaClient {
             ((javax.net.ssl.HttpsURLConnection) conn).setSSLSocketFactory(Tls12.FACTORY);
         }
         return conn;
+    }
+
+    /* ---------- 令牌：由 agent 发放，app 端零配置 ---------- */
+
+    /**
+     * 从 agent 获取 HA 令牌（惰性获取并缓存）。
+     * 优先内网 agent LAN 令牌服务（http://{内网HA主机}:8125/token），
+     * 失败再走外网隧道（{外网}/__agent__/ha-token?sharecode=...）。
+     */
+    private String agentToken() {
+        String t = agToken;
+        if (t != null && t.length() > 0) return t;
+        try {
+            t = fetchAgentToken(intAgentTokenUrl());
+        } catch (Throwable ignore) {}
+        if ((t == null || t.length() == 0) && extBase.length() > 0) {
+            try {
+                t = fetchAgentToken(withGate(extBase, "/__agent__/ha-token"));
+            } catch (Throwable ignore) {}
+        }
+        if (t == null || t.length() == 0) {
+            // RuntimeException 不受 open() 的 IOException 签名约束，直接冒泡到调用方
+            throw new RuntimeException("无法从 agent 获取令牌（检查内网 agent 或外网地址/分享码）");
+        }
+        agToken = t;
+        android.util.Log.i("todo-ha", "token from agent, len=" + t.length());
+        return t;
+    }
+
+    /** 内网 agent 令牌服务地址：http://192.168.50.2:8123 → http://192.168.50.2:8125/token */
+    private String intAgentTokenUrl() {
+        try {
+            URL u = new URL(intBase);
+            return u.getProtocol() + "://" + u.getHost() + ":" + AGENT_TOKEN_PORT + "/token";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** GET 一个 agent 令牌端点，解析 {"token":"..."} */
+    private String fetchAgentToken(String urlStr) throws Exception {
+        if (urlStr == null || urlStr.length() == 0) return null;
+        HttpURLConnection conn = null;
+        try {
+            conn = open(urlStr, "GET", false);
+            check(conn);
+            JSONObject o = new JSONObject(readAll(conn.getInputStream()));
+            String t = o.optString("token", "");
+            return t.length() > 0 ? t : null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private void check(HttpURLConnection conn) throws Exception {

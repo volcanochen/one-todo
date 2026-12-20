@@ -58,14 +58,13 @@ public class MainActivity extends Activity {
     private static final String SEND_URL = "https://eink-notes.app.workbuddy.host/?sharecode=SSHASOXWMY";
 
     /** Home Assistant 双端点：默认外网隧道，探测到在家自动切内网直连。
-     *  内网 http 明文仅限可信局域网；外网走 WorkBuddy 隧道（平台门禁要求
-     *  每个请求带 sharecode，由 HaClient 自动拼接；HA 令牌由 NAS agent 注入）。
-     *  内网令牌可用 /data/local/assets/ha_token.txt 覆盖内置值（换 HA 实例免重装） */
+     *  外网走 WorkBuddy 隧道（平台门禁要求每个请求带 sharecode，由 HaClient
+     *  自动拼接；HA 令牌由 NAS agent 在内网侧注入）。app 端零令牌配置：
+     *  内网/外网线路的 HA 令牌都由 agent 发放（内网 :8125/token、
+     *  外网 /__agent__/ha-token），HaClient 惰性获取并缓存。 */
     private static final String HA_URL = "http://192.168.50.2:8123";
     private static final String HA_EXT_URL = "https://smarthome-tunnel.app.workbuddy.host";
     private static final String HA_SHARECODE = "7UGRDUHFEP";
-    private static final String HA_TOKEN =
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhYTA0OGUyOWVmYjQ0ZTg0OTZlNGUzZWNmMjI0NzExYiIsImlhdCI6MTc5NzYxNjM4NywiZXhwIjoyMTEyOTc2Mzg3fQ.CwwZFisIhvbQ1H1w5NIKM5G7B5z9JtJfmEr8DheWB74";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,7 +73,7 @@ public class MainActivity extends Activity {
         htmlTemplate = readAsset("notes.html");
         haTemplate = readAsset("ha.html");
         haSettingsTemplate = readAsset("ha_settings.html");
-        haClient = new HaClient(haUrl(), haExtUrl(), haSharecode(), haToken());
+        haClient = new HaClient(haUrl(), haExtUrl(), haSharecode());
 
         web = new WebView(this);
         setContentView(web);
@@ -159,7 +158,7 @@ public class MainActivity extends Activity {
             return;
         }
         if ("hasave".equals(action)) {
-            // act://hasave/<enc地址>/<enc令牌>：用户在设置页保存，立即生效并回设备页测试
+            // act://hasave/<enc内网地址>/<enc外网地址>/<enc分享码>：用户在设置页保存，立即生效并回设备页测试
             final String rest = url.substring("act://hasave/".length());
             ui.post(new Runnable() { public void run() { saveHaSettings(rest); } });
             return;
@@ -315,56 +314,33 @@ public class MainActivity extends Activity {
         return getSharedPreferences("ha", MODE_PRIVATE).getString("sharecode", HA_SHARECODE);
     }
 
-    private String haToken() {
-        return getSharedPreferences("ha", MODE_PRIVATE).getString("token", readHaToken());
-    }
-
-    /** 设置页：预填当前地址与令牌，用户修改后 act://hasave 保存 */
+    /** 设置页：预填当前地址/分享码（令牌由 agent 发放，不再配置），用户修改后 act://hasave 保存 */
     private void showHaSettings() {
         showingDevices = true; // 设置页属于设备流程：息屏截图同样跳过
         String page = haSettingsTemplate.replace("/*__HA_SET__*/",
-                "var __HA_URL__=" + jsStr(haUrl()) + ";var __HA_TOKEN__=" + jsStr(haToken()) + ";"
+                "var __HA_URL__=" + jsStr(haUrl()) + ";"
                 + "var __HA_EXT__=" + jsStr(haExtUrl()) + ";var __HA_SC__=" + jsStr(haSharecode()) + ";");
         web.loadDataWithBaseURL("file:///android_asset/", page, "text/html", "UTF-8", null);
     }
 
-    /** 保存设置页提交的地址/令牌（URL 编码传输），立即重建客户端并回设备页测试连接。
-     *  格式 act://hasave/<enc内网地址>/<enc令牌>/<enc外网地址>/<enc分享码>，
-     *  兼容旧的 2 段格式（外网/分享码保持原值） */
+    /** 保存设置页提交的地址/分享码（URL 编码传输），立即重建客户端并回设备页测试连接。
+     *  格式 act://hasave/<enc内网地址>/<enc外网地址>/<enc分享码>；
+     *  令牌不再保存（历史遗留的 token 键一并清掉）。 */
     private void saveHaSettings(String rest) {
         try {
             String[] p = rest.split("/");
             String a = java.net.URLDecoder.decode(p[0], "UTF-8").trim();
-            String t = java.net.URLDecoder.decode(p[1], "UTF-8").trim();
-            if (a.length() == 0 || t.length() == 0) return;
+            if (a.length() == 0) return;
+            String x = p.length >= 2 ? java.net.URLDecoder.decode(p[1], "UTF-8").trim() : haExtUrl();
+            String c = p.length >= 3 ? java.net.URLDecoder.decode(p[2], "UTF-8").trim() : haSharecode();
             getSharedPreferences("ha", MODE_PRIVATE).edit()
-                    .putString("url", a).putString("token", t).commit();
-            if (p.length >= 4) {
-                String e = java.net.URLDecoder.decode(p[2], "UTF-8").trim();
-                String c = java.net.URLDecoder.decode(p[3], "UTF-8").trim();
-                getSharedPreferences("ha", MODE_PRIVATE).edit()
-                        .putString("ext_url", e).putString("sharecode", c).commit();
-            }
-            haClient = new HaClient(haUrl(), haExtUrl(), haSharecode(), t);
+                    .putString("url", a).putString("ext_url", x)
+                    .putString("sharecode", c).remove("token").commit();
+            haClient = new HaClient(haUrl(), haExtUrl(), haSharecode());
         } catch (Throwable e) {
             android.util.Log.w("todo-standby", "ha save failed: " + e);
         }
         showDevices(); // 回设备页拉一次，连接失败页面会显示明确错误
-    }
-
-    /** HA 令牌：内置常量为准；/data/local/assets/ha_token.txt 存在且非空则覆盖（换 HA 实例免重装） */
-    private static String readHaToken() {
-        try {
-            java.io.FileInputStream in = new java.io.FileInputStream("/data/local/assets/ha_token.txt");
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] b = new byte[512];
-            int n;
-            while ((n = in.read(b)) > 0) bos.write(b, 0, n);
-            in.close();
-            String t = new String(bos.toByteArray(), "UTF-8").trim();
-            if (t.length() > 0) return t;
-        } catch (Throwable e) {}
-        return HA_TOKEN;
     }
 
     /** 打开设备页：先加载静态骨架（含"正在加载"），再异步拉 HA 实体回推渲染 */
